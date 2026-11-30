@@ -1,0 +1,245 @@
+/**
+ * demoAdapter — CHỈ dùng cho QA/demo (VITE_DEMO_MODE). Dữ liệu trong localStorage,
+ * "realtime" qua BroadcastChannel giữa các tab cùng trình duyệt. Không bao giờ vào bản production.
+ */
+import { emitter, rid, extOf } from './emitter.js';
+
+const bc = new BroadcastChannel('pichat-demo');
+const now = () => new Date().toISOString();
+const ago = (min) => new Date(Date.now() - min * 60000).toISOString();
+
+const U = {
+  a: { id: 'd0000000-0000-4000-8000-00000000000a', email: 'anh.giap@gmail.com', username: 'anh.giap', display_name: 'Anh Giáp', color: 0 },
+  b: { id: 'd0000000-0000-4000-8000-00000000000b', email: 'minhthu.hp@gmail.com', username: 'minhthu.hp', display_name: 'Minh Thư', color: 1 },
+  c: { id: 'd0000000-0000-4000-8000-00000000000c', email: 'quanghuy.kc@gmail.com', username: 'quanghuy.kc', display_name: 'Quang Huy', color: 2 },
+  d: { id: 'd0000000-0000-4000-8000-00000000000d', email: 'thaonguyen.mep@gmail.com', username: 'thaonguyen.mep', display_name: 'Thảo Nguyên', color: 3 },
+};
+export const DEMO_USERS = U;
+
+function seed() {
+  const profiles = Object.values(U).map(({ email, color, ...p }) => ({ ...p, avatar_url: null, last_seen: ago(30), created_at: ago(9000) }));
+  const ab = 'd1000000-0000-4000-8000-0000000000ab', grp = 'd1000000-0000-4000-8000-0000000000f1', ac = 'd1000000-0000-4000-8000-0000000000ac';
+  const conv = (id, type, title, mins) => ({ id, type, title, avatar_url: null, created_at: ago(mins), last_message_at: ago(mins) });
+  const mem = (c, u, role = 'member', mins = 9000) => ({ conversation_id: c, user_id: U[u].id, role, joined_at: ago(mins) });
+  let i = 0;
+  const msg = (c, u, body, mins, type = 'text', extra = {}) => ({ id: `d2000000-0000-4000-8000-${String(++i).padStart(12, '0')}`, conversation_id: c, sender_id: u ? U[u].id : null, type, body, attachment: null, meta: null, reply_to: null, created_at: ago(mins), recalled_at: null, ...extra });
+  const messages = [
+    msg(ab, 'b', 'Anh ơi, em gửi bản vẽ mặt bằng tầng 2 rồi nhé', 1500),
+    msg(ab, 'a', 'Ok em, anh xem chiều nay', 1490),
+    msg(ab, 'b', 'Mai họp lúc 9h anh nhé 👍', 300),
+    msg(grp, 'a', 'đã tạo nhóm', 3000, 'system'),
+    msg(grp, 'c', 'Kết cấu móng đã cập nhật theo QCVN mới', 200),
+    msg(grp, 'b', 'Em nhận rồi ạ', 190),
+    msg(ac, 'c', 'Anh gửi giúp em file DWG khung thép nhé', 60),
+  ];
+  const last = (c) => messages.filter((m) => m.conversation_id === c).at(-1).created_at;
+  return {
+    profiles,
+    contacts: [
+      { id: rid(), requester_id: U.a.id, addressee_id: U.b.id, status: 'accepted', blocked_by: null, created_at: ago(9000), updated_at: ago(9000) },
+      { id: rid(), requester_id: U.a.id, addressee_id: U.c.id, status: 'accepted', blocked_by: null, created_at: ago(9000), updated_at: ago(9000) },
+      { id: rid(), requester_id: U.b.id, addressee_id: U.c.id, status: 'accepted', blocked_by: null, created_at: ago(9000), updated_at: ago(9000) },
+      { id: rid(), requester_id: U.d.id, addressee_id: U.a.id, status: 'pending', blocked_by: null, created_at: ago(100), updated_at: ago(100) },
+    ],
+    conversations: [
+      { ...conv(ab, 'direct', null, 1500), last_message_at: last(ab) },
+      { ...conv(grp, 'group', 'Hợp Phát · KTS', 3000), last_message_at: last(grp) },
+      { ...conv(ac, 'direct', null, 60), last_message_at: last(ac) },
+    ],
+    members: [mem(ab, 'a'), mem(ab, 'b'), mem(grp, 'a', 'owner'), mem(grp, 'b'), mem(grp, 'c'), mem(ac, 'a'), mem(ac, 'c')],
+    messages,
+    reads: [
+      { conversation_id: ab, user_id: U.a.id, last_read_at: ago(1480), last_delivered_at: ago(200) },
+      { conversation_id: ab, user_id: U.b.id, last_read_at: ago(290), last_delivered_at: ago(290) },
+    ],
+    calls: [],
+  };
+}
+
+// Mỗi bản ghi một khoá localStorage (các tab Chrome đồng bộ localStorage không tức thời — ghi cả khối sẽ đè mất dữ liệu)
+const P = 'pichat-demo:';
+const TABLES = { profiles: (r) => r.id, contacts: (r) => r.id, conversations: (r) => r.id, members: (r) => r.conversation_id + '|' + r.user_id, messages: (r) => r.id, reads: (r) => r.conversation_id + '|' + r.user_id, calls: (r) => r.id };
+const put = (t, r) => localStorage.setItem(`${P}${t}:${TABLES[t](r)}`, JSON.stringify(r));
+const del = (t, r) => localStorage.removeItem(`${P}${t}:${TABLES[t](r)}`);
+function load() {
+  if (!localStorage.getItem(P + 'seeded')) { const s = seed(); for (const t of Object.keys(TABLES)) s[t].forEach((r) => put(t, r)); localStorage.setItem(P + 'seeded', '1'); }
+  const s = Object.fromEntries(Object.keys(TABLES).map((t) => [t, []]));
+  for (let i = 0; i < localStorage.length; i++) {
+    const k = localStorage.key(i); if (!k.startsWith(P) || k === P + 'seeded') continue;
+    const t = k.slice(P.length, k.indexOf(':', P.length));
+    try { s[t]?.push(JSON.parse(localStorage.getItem(k))); } catch {}
+  }
+  s.messages.sort((a, b) => a.created_at.localeCompare(b.created_at));
+  return s;
+}
+
+export async function createDemoBackend() {
+  const ev = emitter();
+  let uid = sessionStorage.getItem('pichat-demo-uid');
+  const params = new URLSearchParams(location.search);
+  if (params.get('reset') === '1') { for (const k of Object.keys(localStorage)) if (k.startsWith(P) || k.startsWith('pichat-demo-file:')) localStorage.removeItem(k); }
+  if (params.get('as') && U[params.get('as')]) { uid = U[params.get('as')].id; sessionStorage.setItem('pichat-demo-uid', uid); }
+  load();
+  const online = new Map(); // uid -> lastSeen ms
+  const signalHandlers = new Map(); // callId -> fn
+  const callCache = new Map();
+  const isMember = (s, conv, u = uid) => s.members.some((m) => m.conversation_id === conv && m.user_id === u);
+  const profile = (s, id) => s.profiles.find((p) => p.id === id);
+
+  // Thay đổi DB: ghi + phát cho tab khác + xử lý tại tab này
+  function change(table, op, row) { const m = { kind: 'db', table, op, row }; bc.postMessage(m); handle(m); }
+  function handle(m) {
+    if (!uid) return;
+    if (m.kind === 'db') {
+      const s = load();
+      const conv = m.row?.conversation_id;
+      if (m.table === 'calls') callCache.set(m.row.id, m.row);
+      if (conv && ['messages', 'calls', 'reads'].includes(m.table) && !isMember(s, conv) && !m.retried) { setTimeout(() => handle({ ...m, retried: true }), 400); return; }
+      if (m.table === 'messages') { if (isMember(s, conv)) ev.emit(m.op === 'INSERT' ? 'message' : 'message:update', m.row); }
+      else if (m.table === 'calls') { if (isMember(s, conv)) ev.emit('call', m.row); }
+      else if (m.table === 'contacts') { if ([m.row.requester_id, m.row.addressee_id].includes(uid)) ev.emit('contacts'); }
+      else if (m.table === 'members' || m.table === 'conversations') ev.emit('conversations');
+      else if (m.table === 'reads') { if (isMember(s, conv)) ev.emit('reads', m.row); }
+      else if (m.table === 'profiles') ev.emit('profiles', m.row);
+    } else if (m.kind === 'typing') { if (m.uid !== uid && isMember(load(), m.conv)) ev.emit('typing', { conv: m.conv, uid: m.uid }); }
+    else if (m.kind === 'presence') { online.set(m.uid, Date.now()); if (m.leave) online.delete(m.uid); emitPresence(); }
+    else if (m.kind === 'signal') { if (m.data.from !== uid) signalHandlers.get(m.callId)?.(m.data); }
+  }
+  bc.onmessage = (e) => handle(e.data);
+  let lastPresence = '';
+  function emitPresence() {
+    const set = new Set([...online].filter(([, t]) => Date.now() - t < 12000).map(([u]) => u));
+    if (uid) set.add(uid);
+    const key = [...set].sort().join();
+    if (key !== lastPresence) { lastPresence = key; ev.emit('presence', set); }
+  }
+  setInterval(() => { if (uid) { bc.postMessage({ kind: 'presence', uid }); touchSeen(); } emitPresence(); }, 4000);
+  function touchSeen() { const p = JSON.parse(localStorage.getItem(`${P}profiles:${uid}`) || 'null'); if (p) { p.last_seen = now(); put('profiles', p); } }
+  addEventListener('pagehide', () => uid && bc.postMessage({ kind: 'presence', uid, leave: true }));
+  const announce = () => { if (uid) { bc.postMessage({ kind: 'presence', uid }); touchSeen(); emitPresence(); } };
+
+  const fail = (msg) => { throw new Error(msg); };
+  const delay = (v) => new Promise((r) => setTimeout(() => r(v), 30));
+  const fileToDataUrl = (file) => new Promise((res, rej) => { const r = new FileReader(); r.onload = () => res(r.result); r.onerror = rej; r.readAsDataURL(file); });
+
+  const api = {
+    mode: 'demo',
+    demoUsers: U,
+    on: ev.on,
+    // QA: ?turn=host:port → TURN/TCP cục bộ (coturn) để kiểm thử khi trình duyệt chặn UDP trực tiếp
+    iceServers: () => { const t = params.get('turn') || sessionStorage.getItem('pichat-demo-turn'); if (t) sessionStorage.setItem('pichat-demo-turn', t); return t ? [{ urls: [`turn:${t}?transport=tcp`, `turn:${t}?transport=udp`], username: 'qa', credential: 'qa' }] : []; },
+    async init() { announce(); return uid ? { id: uid } : null; },
+    get uid() { return uid; },
+    get email() { return Object.values(U).find((u) => u.id === uid)?.email || ''; },
+    async sendOtp(email) { if (!Object.values(U).some((u) => u.email === email.trim().toLowerCase())) fail('Demo: dùng một trong các Gmail mẫu bên dưới.'); return delay(); },
+    async verifyOtp(email, token) {
+      if (token !== '123456') fail('Mã không đúng (demo: 123456).');
+      const u = Object.values(U).find((x) => x.email === email.trim().toLowerCase());
+      uid = u.id; sessionStorage.setItem('pichat-demo-uid', uid); announce(); ev.emit('auth', { id: uid });
+    },
+    async signInAs(key) { uid = U[key].id; sessionStorage.setItem('pichat-demo-uid', uid); announce(); ev.emit('auth', { id: uid }); },
+    async signInGoogle() { fail('Demo: đăng nhập Google chỉ hoạt động trên bản thật.'); },
+    async signOut() { bc.postMessage({ kind: 'presence', uid, leave: true }); uid = null; sessionStorage.removeItem('pichat-demo-uid'); ev.emit('auth', null); },
+
+    async me() { return delay(profile(load(), uid)); },
+    async updateProfile(patch) { const s = load(); const p = profile(s, uid); Object.assign(p, patch); put('profiles', p); change('profiles', 'UPDATE', p); return p; },
+    async uploadAvatar(file) { return fileToDataUrl(file); },
+    async profiles(ids) { const s = load(); return s.profiles.filter((p) => ids.includes(p.id)); },
+    async findUsers(q) {
+      q = q.trim().toLowerCase().replace(/^@/, ''); if (q.length < 3) return [];
+      return Object.values(U).filter((u) => u.id !== uid && (u.email === q || u.username.startsWith(q))).map((u) => profile(load(), u.id));
+    },
+    async listContacts() {
+      const s = load();
+      return s.contacts.filter((r) => [r.requester_id, r.addressee_id].includes(uid)).map((r) => ({ ...r, incoming: r.addressee_id === uid, profile: profile(s, r.requester_id === uid ? r.addressee_id : r.requester_id) }));
+    },
+    async requestContact(other) {
+      const s = load();
+      if (s.contacts.some((r) => [r.requester_id, r.addressee_id].includes(uid) && [r.requester_id, r.addressee_id].includes(other))) fail('Đã có lời mời hoặc đã là bạn.');
+      const row = { id: rid(), requester_id: uid, addressee_id: other, status: 'pending', blocked_by: null, created_at: now(), updated_at: now() };
+      put('contacts', row); change('contacts', 'INSERT', row);
+    },
+    async respondContact(id, accept) {
+      const s = load(); const r = s.contacts.find((x) => x.id === id && x.addressee_id === uid) || fail('Không tìm thấy lời mời');
+      if (accept) { r.status = 'accepted'; r.updated_at = now(); put('contacts', r); } else del('contacts', r);
+      change('contacts', 'UPDATE', r);
+    },
+
+    async listConversations() {
+      const s = load();
+      return s.members.filter((m) => m.user_id === uid).map((cm) => {
+        const c = s.conversations.find((x) => x.id === cm.conversation_id);
+        const msgs = s.messages.filter((m) => m.conversation_id === c.id);
+        const lastRead = s.reads.find((r) => r.conversation_id === c.id && r.user_id === uid)?.last_read_at || '1970-01-01T00:00:00Z';
+        const lm = msgs.at(-1);
+        return { ...c, my_role: cm.role,
+          members: s.members.filter((m) => m.conversation_id === c.id).map((m) => ({ ...profile(s, m.user_id), role: m.role })),
+          last_message: lm ? { ...lm, file_name: lm.attachment?.name } : null,
+          unread: msgs.filter((m) => m.sender_id !== uid && m.type !== 'system' && m.created_at > lastRead).length };
+      }).sort((a, b) => b.last_message_at.localeCompare(a.last_message_at));
+    },
+    async getOrCreateDirect(other) {
+      const s = load();
+      const found = s.conversations.find((c) => c.type === 'direct' && isMember(s, c.id, uid) && isMember(s, c.id, other));
+      if (found) return found.id;
+      const c = { id: rid(), type: 'direct', title: null, avatar_url: null, created_at: now(), last_message_at: now() };
+      put('conversations', c); put('members', { conversation_id: c.id, user_id: uid, role: 'member', joined_at: now() }); put('members', { conversation_id: c.id, user_id: other, role: 'member', joined_at: now() });
+      change('members', 'INSERT', { conversation_id: c.id }); return c.id;
+    },
+    async createGroup(title, ids) {
+      const s = load();
+      const c = { id: rid(), type: 'group', title: title.trim(), avatar_url: null, created_at: now(), last_message_at: now() };
+      put('conversations', c); put('members', { conversation_id: c.id, user_id: uid, role: 'owner', joined_at: now() }); ids.forEach((u) => put('members', { conversation_id: c.id, user_id: u, role: 'member', joined_at: now() }));
+      const m = { id: rid(), conversation_id: c.id, sender_id: uid, type: 'system', body: 'đã tạo nhóm', attachment: null, meta: null, reply_to: null, created_at: now(), recalled_at: null };
+      put('messages', m); change('members', 'INSERT', { conversation_id: c.id }); return c.id;
+    },
+    async addMembers(conv, ids) {
+      const s = load(); const add = ids.filter((u) => !isMember(s, conv, u));
+      add.forEach((u) => put('members', { conversation_id: conv, user_id: u, role: 'member', joined_at: now() }));
+      const m = { id: rid(), conversation_id: conv, sender_id: uid, type: 'system', body: `đã thêm ${add.length} thành viên`, attachment: null, meta: null, reply_to: null, created_at: now(), recalled_at: null };
+      put('messages', m); change('members', 'INSERT', { conversation_id: conv }); change('messages', 'INSERT', m); return add.length;
+    },
+    async leaveGroup(conv) { del('members', { conversation_id: conv, user_id: uid }); change('members', 'DELETE', { conversation_id: conv }); },
+
+    async listMessages(conv) { const s = load(); if (!isMember(s, conv)) return []; return s.messages.filter((m) => m.conversation_id === conv).slice(-200); },
+    async sendMessage(conv, { type = 'text', body = null, file = null, meta = null, reply_to = null, extra = {} }) {
+      let attachment = null;
+      if (file) {
+        if (file.size > 3e6) fail('Demo: tệp tối đa 3 MB.');
+        const path = `conv/${conv}/${uid}/${Date.now()}-${rid().slice(0, 8)}.${extOf(file.name, file.type)}`;
+        localStorage.setItem('pichat-demo-file:' + path, await fileToDataUrl(file));
+        attachment = { path, name: file.name || path.split('/').pop(), size: file.size, mime: file.type, ...extra };
+      }
+      const s = load(); if (!isMember(s, conv)) fail('Không phải thành viên');
+      const m = { id: rid(), conversation_id: conv, sender_id: uid, type, body, attachment, meta, reply_to, created_at: now(), recalled_at: null };
+      put('messages', m); const cv = s.conversations.find((c) => c.id === conv); cv.last_message_at = m.created_at; put('conversations', cv);
+      change('messages', 'INSERT', m); return m;
+    },
+    async recall(id) {
+      const s = load(); const m = s.messages.find((x) => x.id === id && x.sender_id === uid && !x.recalled_at) || fail('Không thể thu hồi');
+      m.recalled_at = now(); m.body = null; m.attachment = null; put('messages', m); change('messages', 'UPDATE', m);
+    },
+    async mark(conv, seen) {
+      const s = load(); let r = s.reads.find((x) => x.conversation_id === conv && x.user_id === uid);
+      if (!r) r = { conversation_id: conv, user_id: uid, last_read_at: '1970-01-01T00:00:00.000Z', last_delivered_at: now() };
+      r.last_delivered_at = now(); if (seen) r.last_read_at = now();
+      put('reads', r); change('reads', 'UPDATE', r);
+    },
+    async reads(conv) { return load().reads.filter((r) => r.conversation_id === conv); },
+    async fileUrl(path) { for (let i = 0; i < 40; i++) { const v = localStorage.getItem('pichat-demo-file:' + path); if (v) return v; await new Promise((r) => setTimeout(r, 100)); } return ''; },
+
+    openTyping(conv) { return { typing: () => bc.postMessage({ kind: 'typing', conv, uid }), close() {} }; },
+
+    async startCall(conv, callee, kind) {
+      const s = load(); const c = { id: rid(), conversation_id: conv, caller_id: uid, callee_id: callee, kind, status: 'ringing', created_at: now(), answered_at: null, ended_at: null };
+      put('calls', c); change('calls', 'INSERT', c); return c;
+    },
+    async updateCall(id, patch) { const s = load(); const c = { ...(callCache.get(id) || {}), ...(s.calls.find((x) => x.id === id) || {}) }; Object.assign(c, patch); put('calls', c); change('calls', 'UPDATE', c); return c; },
+    async getCall(id) { return load().calls.find((x) => x.id === id); },
+    async joinCall(callId, onSignal) {
+      signalHandlers.set(callId, onSignal);
+      return { send: (data) => bc.postMessage({ kind: 'signal', callId, data: { from: uid, ...data } }), leave: () => signalHandlers.delete(callId) };
+    },
+  };
+  return api;
+}

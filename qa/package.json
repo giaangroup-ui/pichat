@@ -1,0 +1,1 @@
+{ "name": "pichat-qa", "private": true, "type": "module", "scripts": { "e2e": "node e2e.mjs" }, "dependencies": { "puppeteer-core": "^25.18.1" } }

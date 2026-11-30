@@ -1,0 +1,23 @@
+✔ mobile: trang đăng nhập (Google + OTP Gmail) hiển thị (1262ms)
+✔ mobile: đăng nhập OTP Gmail (A = Anh Giáp) (214ms)
+✔ mobile: B (Minh Thư) đăng nhập ở cửa sổ khác (731ms)
+✔ danh sách hội thoại: tin cuối, nhóm, chấm online (368ms)
+✔ realtime: A nhắn → B nhận ngay ở danh sách (badge chưa đọc) + âm báo/toast (404ms)
+✔ B mở hội thoại → A thấy "Đã xem"; đang soạn tin hiển thị cho A (80ms)
+✔ gửi ảnh: A gửi ảnh → B nhận ảnh hiển thị (179ms)
+✔ trả lời (quote) + emoji (341ms)
+✔ ghi âm tin nhắn thoại (1654ms)
+✔ thu hồi tin của mình → B thấy "đã được thu hồi"; không có nút thu hồi cho tin người khác (841ms)
+✔ gọi video WebRTC: A gọi → B nhận → 2 bên connected + video từ xa → kết thúc → nhật ký cuộc gọi (4584ms)
+✔ gọi thoại: B từ chối → A thấy "Người nhận bận" trong nhật ký (1242ms)
+✔ mobile: nút quay lại về danh sách (178ms)
+✔ desktop: đăng nhập 2 người dùng, bố cục 3 cột (2049ms)
+✔ desktop: tạo nhóm và nhắn nhóm realtime (439ms)
+✔ desktop: danh bạ — chấp nhận lời mời kết bạn + tìm theo Gmail (87ms)
+✔ desktop: gọi video WebRTC 1-1 kết nối thành công (3883ms)
+✔ desktop: ảnh chụp giao diện (760ms)
+✔ 0 lỗi console / page (0ms)
+
+19 đạt / 0 lỗi
+
+0 lỗi console/page

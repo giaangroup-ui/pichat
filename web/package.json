@@ -1,0 +1,19 @@
+{
+  "name": "pichat",
+  "private": true,
+  "version": "0.1.0",
+  "description": "PiChat — nhắn tin & gọi thoại/video (PWA)",
+  "type": "module",
+  "scripts": {
+    "dev": "vite",
+    "dev:qa": "vite --mode qa",
+    "build": "vite build && node scripts/check-prod-bundle.mjs dist",
+    "build:qa": "vite build --mode qa",
+    "preview": "vite preview",
+    "preview:qa": "vite preview --mode qa --outDir dist-qa",
+    "check:prod": "node scripts/check-prod-bundle.mjs dist"
+  },
+  "dependencies": { "@supabase/supabase-js": "^2.119.2" },
+  "devDependencies": { "vite": "^6.4.6" },
+  "engines": { "node": ">=20" }
+}

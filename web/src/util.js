@@ -1,0 +1,68 @@
+export const $ = (sel, root = document) => root.querySelector(sel);
+export const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]);
+export function h(tag, attrs = {}, ...kids) {
+  const el = document.createElement(tag);
+  for (const [k, v] of Object.entries(attrs || {})) {
+    if (v == null || v === false) continue;
+    if (k.startsWith('on')) el.addEventListener(k.slice(2), v);
+    else if (k === 'html') el.innerHTML = v;
+    else if (k === 'class') el.className = v;
+    else el.setAttribute(k, v === true ? '' : v);
+  }
+  for (const kid of kids.flat()) if (kid != null && kid !== false) el.append(kid.nodeType ? kid : document.createTextNode(kid));
+  return el;
+}
+const COLORS = ['#0a68fe', '#f5871f', '#12b76a', '#7a5af8', '#ee46bc', '#06aed4', '#e04f16', '#2e90fa'];
+export function colorFor(id = '') { let n = 0; for (const ch of id) n = (n * 31 + ch.charCodeAt(0)) >>> 0; return COLORS[n % COLORS.length]; }
+export function initials(name = '?') { const w = name.trim().split(/\s+/); return ((w.length > 1 ? w.at(-2)[0] : '') + (w.at(-1)?.[0] || '?')).toUpperCase(); }
+export function avatar(p, size = 44, online = false) {
+  const el = h('div', { class: 'avatar' + (online ? ' online' : ''), style: `--s:${size}px;background:${p?.avatar_url ? 'transparent' : colorFor(p?.id)}` });
+  if (p?.avatar_url) el.append(h('img', { src: p.avatar_url, alt: '' }));
+  else el.append(h('span', {}, initials(p?.display_name || p?.title || '?')));
+  return el;
+}
+export function groupAvatar(members, size = 44) {
+  const el = h('div', { class: 'avatar group', style: `--s:${size}px;--gs:${size}px` });
+  members.slice(0, 4).forEach((m) => el.append(avatar(m, Math.round(size * 0.5))));
+  return el;
+}
+const pad = (n) => String(n).padStart(2, '0');
+export const hhmm = (d) => { d = new Date(d); return `${pad(d.getHours())}:${pad(d.getMinutes())}`; };
+const sameDay = (a, b) => a.getFullYear() === b.getFullYear() && a.getMonth() === b.getMonth() && a.getDate() === b.getDate();
+export function dayLabel(d) {
+  d = new Date(d); const t = new Date(); const y = new Date(Date.now() - 864e5);
+  if (sameDay(d, t)) return 'Hôm nay';
+  if (sameDay(d, y)) return 'Hôm qua';
+  return `${pad(d.getDate())}/${pad(d.getMonth() + 1)}/${d.getFullYear()}`;
+}
+export const dayKey = (d) => { d = new Date(d); return `${d.getFullYear()}-${d.getMonth()}-${d.getDate()}`; };
+export function shortTime(d) {
+  d = new Date(d); const diff = (Date.now() - d) / 1000;
+  if (diff < 60) return 'Vừa xong';
+  if (diff < 3600) return `${Math.floor(diff / 60)} phút`;
+  if (sameDay(d, new Date())) return hhmm(d);
+  if (sameDay(d, new Date(Date.now() - 864e5))) return 'Hôm qua';
+  const days = Math.floor(diff / 86400);
+  if (days < 7) return `${days} ngày`;
+  return `${pad(d.getDate())}/${pad(d.getMonth() + 1)}`;
+}
+export function lastSeenText(iso) {
+  if (!iso) return 'Ngoại tuyến';
+  const s = (Date.now() - new Date(iso)) / 1000;
+  if (s < 120) return 'Vừa truy cập';
+  if (s < 3600) return `Truy cập ${Math.floor(s / 60)} phút trước`;
+  if (s < 86400) return `Truy cập ${Math.floor(s / 3600)} giờ trước`;
+  return `Truy cập ${Math.floor(s / 86400)} ngày trước`;
+}
+export const fmtDur = (sec) => { sec = Math.max(0, Math.round(sec)); const m = Math.floor(sec / 60), s = sec % 60; return m >= 60 ? `${Math.floor(m / 60)}:${pad(m % 60)}:${pad(s)}` : `${pad(m)}:${pad(s)}`; };
+export const fmtSize = (b) => (b > 1048576 ? (b / 1048576).toFixed(1) + ' MB' : b > 1024 ? Math.round(b / 1024) + ' KB' : (b || 0) + ' B');
+export function toast(text, { onClick, icon } = {}) {
+  const host = document.getElementById('toasts');
+  const t = h('div', { class: 'toast', role: 'status', onclick: () => { onClick?.(); t.remove(); } }, icon ? h('span', { class: 'toast-ic' }, icon) : null, h('span', {}, text));
+  host.append(t);
+  setTimeout(() => t.classList.add('out'), 3800);
+  setTimeout(() => t.remove(), 4300);
+}
+export function linkify(text) {
+  return esc(text).replace(/(https?:\/\/[^\s<]+)/g, '<a href="$1" target="_blank" rel="noopener noreferrer">$1</a>').replace(/\n/g, '<br>');
+}

@@ -1,0 +1,149 @@
+import { createClient } from '@supabase/supabase-js';
+import { emitter, rid, extOf } from './emitter.js';
+
+const URL_ = import.meta.env.VITE_SUPABASE_URL;
+const KEY = import.meta.env.VITE_SUPABASE_ANON_KEY;
+
+export function iceServers() {
+  const list = [{ urls: 'stun:stun.l.google.com:19302' }];
+  const turn = import.meta.env.VITE_TURN_URLS;
+  if (turn) list.push({ urls: turn.split(',').map((s) => s.trim()), username: import.meta.env.VITE_TURN_USERNAME, credential: import.meta.env.VITE_TURN_CREDENTIAL });
+  return list;
+}
+
+export async function createSupabaseBackend() {
+  if (!URL_ || !KEY) throw new Error('Thiếu cấu hình máy chủ (VITE_SUPABASE_URL / VITE_SUPABASE_ANON_KEY).');
+  const sb = createClient(URL_, KEY, { auth: { persistSession: true, autoRefreshToken: true, detectSessionInUrl: true, flowType: 'pkce' } });
+  const ev = emitter();
+  let user = null;
+  let dbChan = null, onlineChan = null, seenTimer = null;
+  const urlCache = new Map();
+  const ok = ({ data, error }) => { if (error) throw new Error(error.message); return data; };
+
+  async function startRealtime() {
+    await sb.realtime.setAuth();
+    dbChan = sb.channel('db-' + user.id)
+      .on('postgres_changes', { event: 'INSERT', schema: 'public', table: 'messages' }, (p) => ev.emit('message', p.new))
+      .on('postgres_changes', { event: 'UPDATE', schema: 'public', table: 'messages' }, (p) => ev.emit('message:update', p.new))
+      .on('postgres_changes', { event: '*', schema: 'public', table: 'calls' }, (p) => ev.emit('call', p.new))
+      .on('postgres_changes', { event: '*', schema: 'public', table: 'contacts' }, () => ev.emit('contacts'))
+      .on('postgres_changes', { event: '*', schema: 'public', table: 'conversation_members' }, () => ev.emit('conversations'))
+      .on('postgres_changes', { event: 'UPDATE', schema: 'public', table: 'conversations' }, () => ev.emit('conversations'))
+      .on('postgres_changes', { event: '*', schema: 'public', table: 'message_reads' }, (p) => ev.emit('reads', p.new))
+      .subscribe();
+    onlineChan = sb.channel('online', { config: { private: true, presence: { key: user.id } } });
+    onlineChan.on('presence', { event: 'sync' }, () => ev.emit('presence', new Set(Object.keys(onlineChan.presenceState()))))
+      .subscribe((s) => { if (s === 'SUBSCRIBED') onlineChan.track({ at: Date.now() }); });
+    sb.rpc('touch_last_seen');
+    seenTimer = setInterval(() => sb.rpc('touch_last_seen'), 60000);
+  }
+  function stopRealtime() {
+    clearInterval(seenTimer);
+    sb.removeAllChannels();
+    dbChan = onlineChan = null;
+  }
+
+  const api = {
+    mode: 'supabase',
+    on: ev.on,
+    iceServers,
+    async init() {
+      const { data } = await sb.auth.getSession();
+      user = data.session?.user || null;
+      if (user) await startRealtime();
+      sb.auth.onAuthStateChange((event, session) => {
+        const nu = session?.user || null;
+        if ((nu?.id || null) !== (user?.id || null)) {
+          if (user) stopRealtime();
+          user = nu;
+          if (user) startRealtime();
+          ev.emit('auth', user);
+        } else if (event === 'TOKEN_REFRESHED') sb.realtime.setAuth();
+      });
+      return user;
+    },
+    get uid() { return user?.id || null; },
+    get email() { return user?.email || ''; },
+    async sendOtp(email) { ok(await sb.auth.signInWithOtp({ email, options: { shouldCreateUser: true, emailRedirectTo: location.origin + location.pathname } })); },
+    async verifyOtp(email, token) { ok(await sb.auth.verifyOtp({ email, token, type: 'email' })); },
+    async signInGoogle() { ok(await sb.auth.signInWithOAuth({ provider: 'google', options: { redirectTo: location.origin + location.pathname } })); },
+    async signOut() { await sb.auth.signOut(); },
+
+    async me() { return ok(await sb.from('profiles').select('*').eq('id', user.id).single()); },
+    async updateProfile(patch) { return ok(await sb.from('profiles').update(patch).eq('id', user.id).select().single()); },
+    async uploadAvatar(file) {
+      const path = `${user.id}/avatar-${Date.now()}.${extOf(file.name, file.type)}`;
+      ok(await sb.storage.from('avatars').upload(path, file, { contentType: file.type, upsert: true }));
+      return sb.storage.from('avatars').getPublicUrl(path).data.publicUrl;
+    },
+    async profiles(ids) { return ids.length ? ok(await sb.from('profiles').select('*').in('id', ids)) : []; },
+    async findUsers(q) { return ok(await sb.rpc('find_users', { q })); },
+
+    async listContacts() {
+      const rows = ok(await sb.from('contacts').select('*').order('updated_at', { ascending: false }));
+      const ids = [...new Set(rows.map((r) => (r.requester_id === user.id ? r.addressee_id : r.requester_id)))];
+      const profs = new Map((await api.profiles(ids)).map((p) => [p.id, p]));
+      return rows.map((r) => { const other = r.requester_id === user.id ? r.addressee_id : r.requester_id; return { ...r, incoming: r.addressee_id === user.id, profile: profs.get(other) }; });
+    },
+    async requestContact(uid) { ok(await sb.from('contacts').insert({ requester_id: user.id, addressee_id: uid })); },
+    async respondContact(id, accept) {
+      if (accept) ok(await sb.from('contacts').update({ status: 'accepted', updated_at: new Date().toISOString() }).eq('id', id));
+      else ok(await sb.from('contacts').delete().eq('id', id));
+    },
+
+    async listConversations() { return ok(await sb.rpc('list_conversations')); },
+    async getOrCreateDirect(other) { return ok(await sb.rpc('get_or_create_direct', { other })); },
+    async createGroup(title, ids) { return ok(await sb.rpc('create_group', { p_title: title, member_ids: ids })); },
+    async addMembers(conv, ids) { return ok(await sb.rpc('add_group_members', { conv, member_ids: ids })); },
+    async leaveGroup(conv) { ok(await sb.from('conversation_members').delete().eq('conversation_id', conv).eq('user_id', user.id)); },
+
+    async listMessages(conv, before) {
+      let q = sb.from('messages').select('*').eq('conversation_id', conv).order('created_at', { ascending: false }).limit(60);
+      if (before) q = q.lt('created_at', before);
+      return ok(await q).reverse();
+    },
+    async sendMessage(conv, { type = 'text', body = null, file = null, meta = null, reply_to = null, extra = {} }) {
+      let attachment = null;
+      if (file) {
+        const path = `conv/${conv}/${user.id}/${Date.now()}-${rid().slice(0, 8)}.${extOf(file.name, file.type)}`;
+        ok(await sb.storage.from('chat').upload(path, file, { contentType: file.type || 'application/octet-stream' }));
+        attachment = { path, name: file.name || path.split('/').pop(), size: file.size, mime: file.type, ...extra };
+      }
+      return ok(await sb.from('messages').insert({ conversation_id: conv, sender_id: user.id, type, body, attachment, meta, reply_to }).select().single());
+    },
+    async recall(id) { ok(await sb.rpc('recall_message', { msg: id })); },
+    async mark(conv, seen) { await sb.rpc('mark_conversation', { conv, seen }); },
+    async reads(conv) { return ok(await sb.from('message_reads').select('*').eq('conversation_id', conv)); },
+    async fileUrl(path) {
+      const c = urlCache.get(path);
+      if (c && c.exp > Date.now()) return c.url;
+      const d = ok(await sb.storage.from('chat').createSignedUrl(path, 3600));
+      urlCache.set(path, { url: d.signedUrl, exp: Date.now() + 3500e3 });
+      return d.signedUrl;
+    },
+
+    // gõ phím: kênh private conv:<id>
+    openTyping(conv) {
+      const ch = sb.channel('conv:' + conv, { config: { private: true, broadcast: { self: false } } });
+      ch.on('broadcast', { event: 'typing' }, ({ payload }) => ev.emit('typing', { conv, uid: payload.uid }));
+      ch.subscribe();
+      return { typing: () => ch.send({ type: 'broadcast', event: 'typing', payload: { uid: user.id } }), close: () => sb.removeChannel(ch) };
+    },
+
+    // cuộc gọi
+    async startCall(conv, callee, kind) { return ok(await sb.from('calls').insert({ conversation_id: conv, caller_id: user.id, callee_id: callee, kind }).select().single()); },
+    async updateCall(id, patch) { return ok(await sb.from('calls').update(patch).eq('id', id).select().single()); },
+    async getCall(id) { return ok(await sb.from('calls').select('*').eq('id', id).single()); },
+    joinCall(callId, onSignal) {
+      return new Promise((resolve) => {
+        const ch = sb.channel('call:' + callId, { config: { private: true, broadcast: { self: false, ack: true } } });
+        ch.on('broadcast', { event: 'sig' }, ({ payload }) => onSignal(payload));
+        let done = false;
+        const handle = { send: (data) => ch.send({ type: 'broadcast', event: 'sig', payload: { from: user.id, ...data } }), leave: () => sb.removeChannel(ch) };
+        ch.subscribe((s) => { if (s === 'SUBSCRIBED' && !done) { done = true; resolve(handle); } });
+        setTimeout(() => { if (!done) { done = true; resolve(handle); } }, 8000);
+      });
+    },
+  };
+  return api;
+}

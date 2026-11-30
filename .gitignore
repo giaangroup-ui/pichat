@@ -1,0 +1,6 @@
+node_modules/
+web/dist/
+web/dist-qa/
+.env*.local
+.env.production
+qa/test-image.png
