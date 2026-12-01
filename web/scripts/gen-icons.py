@@ -16,41 +16,59 @@ W, H = im.size
 px = im.load()
 near_white = lambda p: p[3] < 20 or (p[0] > 235 and p[1] > 235 and p[2] > 235)
 
-# 1) flood-fill trắng/trong suốt nối với mép ảnh → trong suốt
-from collections import deque
+# 0) màu xanh chủ đạo của logo: màu xanh dương xuất hiện nhiều nhất
+from collections import Counter, deque
+cnt = Counter()
+for y in range(0, H, 4):
+    for x in range(0, W, 4):
+        r, g, b_, a = px[x, y]
+        if a > 250 and b_ > r + 60 and b_ > 120: cnt[(r // 8 * 8, g // 8 * 8, b_ // 8 * 8)] += 1
+bg = tuple(min(255, c + 4) for c in cnt.most_common(1)[0][0]) if cnt else (26, 115, 232)
+hexbg = '#%02x%02x%02x' % bg
+
+# 1) nền ngoài (trắng/xám nhạt/trong suốt nối với mép ảnh) → trong suốt
+is_bg = lambda p: p[3] < 20 or (min(p[:3]) > 200 and max(p[:3]) - min(p[:3]) < 30)
 seen = bytearray(W * H); q = deque()
-for x in range(W):
-    q.append((x, 0)); q.append((x, H - 1))
-for y in range(H):
-    q.append((0, y)); q.append((W - 1, y))
+for x in range(W): q.extend(((x, 0), (x, H - 1)))
+for y in range(H): q.extend(((0, y), (W - 1, y)))
+bgmask = bytearray(W * H)
 while q:
-    x, y = q.popleft()
-    i = y * W + x
+    x, y = q.popleft(); i = y * W + x
     if seen[i]: continue
     seen[i] = 1
-    if not near_white(px[x, y]): continue
-    px[x, y] = (255, 255, 255, 0)
+    if not is_bg(px[x, y]): continue
+    bgmask[i] = 1
     for nx, ny in ((x + 1, y), (x - 1, y), (x, y + 1), (x, y - 1)):
         if 0 <= nx < W and 0 <= ny < H and not seen[ny * W + nx]: q.append((nx, ny))
-# khử răng cưa mép: pixel gần trắng sát vùng trong suốt → giảm alpha theo độ trắng
-alpha = im.getchannel('A')
-im.putalpha(alpha)
+# 2) mép khử răng cưa, không viền trắng: pixel trong dải 3px quanh nền được coi là pha trộn
+#    p = a*xanh + (1-a)*trắng → a theo kênh khác biệt lớn nhất, màu đặt lại = xanh
+ch = max(range(3), key=lambda k: 255 - bg[k])
+band = set()
+for y in range(H):
+    for x in range(W):
+        if bgmask[y * W + x]:
+            px[x, y] = (bg[0], bg[1], bg[2], 0)
+            continue
+        near = False
+        for dy in (-3, -2, -1, 0, 1, 2, 3):
+            yy = y + dy
+            if 0 <= yy < H:
+                row = yy * W
+                if any(0 <= x + dx < W and bgmask[row + x + dx] for dx in (-3, -2, -1, 0, 1, 2, 3)): near = True; break
+        if near:
+            p = px[x, y]
+            a = max(0.0, min(1.0, (255 - p[ch]) / max(1, 255 - bg[ch])))
+            if a < 0.98:
+                col = bg if a < 0.05 else tuple(max(0, min(255, int(round((p[k] - (1 - a) * 255) / a)))) for k in range(3))
+                px[x, y] = (col[0], col[1], col[2], int(round(a * p[3])))
 
-# 2) cắt sát nội dung, đưa về vuông
-bbox = im.getchannel('A').point(lambda a: 255 if a > 10 else 0).getbbox()
+# 3) cắt sát hình vuông bo xanh, đưa về vuông
+bbox = im.getchannel('A').point(lambda v: 255 if v > 8 else 0).getbbox()
 logo = im.crop(bbox)
 s = max(logo.size)
-sq = Image.new('RGBA', (s, s), (0, 0, 0, 0)); sq.paste(logo, ((s - logo.width) // 2, (s - logo.height) // 2))
-
-# 3) màu nền: lấy mẫu dải trên-trái bên trong logo (thân xanh), bỏ pixel trong suốt/trắng
-samples = []
-for fx in (0.12, 0.2, 0.5, 0.8, 0.88):
-    for fy in (0.1, 0.14, 0.86, 0.9):
-        p = sq.getpixel((int(s * fx), int(s * fy)))
-        if p[3] > 250 and not near_white(p): samples.append(p[:3])
-samples.sort(key=lambda c: c[2] - c[0], reverse=True)  # ưu tiên màu xanh dương nhất
-bg = samples[len(samples) // 4] if samples else (26, 115, 232)
-hexbg = '#%02x%02x%02x' % bg
+sq = Image.new('RGBA', (s, s), bg + (0,)); sq.paste(logo, ((s - logo.width) // 2, (s - logo.height) // 2))
+master = os.environ.get('PICHAT_LOGO_MASTER')
+if master: sq.save(master, optimize=True)
 
 def save(img, size, name):
     img.resize((size, size), Image.LANCZOS).save(os.path.join(out, name), optimize=True)

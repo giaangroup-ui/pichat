@@ -10,7 +10,7 @@ for (const vp of [{ width: 390, height: 844, isMobile: true, hasTouch: true, dev
   await new Promise((r) => setTimeout(r, 1500));
   const info = await p.evaluate(() => ({ google: !document.querySelector('.btn.google')?.hidden, demo: !!document.querySelector('.demo-ribbon,.demo-box'), email: !!document.querySelector('input[type=email]'), sw: !!navigator.serviceWorker?.controller || 'pending' }));
   console.log(vp.width, 'status', r.status(), JSON.stringify(info));
-  await p.screenshot({ path: `/workspace/pichat/qa-shots/live-login-${vp.width}.png` });
+  await p.screenshot({ path: `/workspace/pichat/qa-shots/${vp.width === 390 ? 'live-login.png' : 'live-login-' + vp.width + '.png'}` });
 }
 console.log('console/page errors:', errs.length, errs.slice(0, 5));
 await b.close();
