@@ -231,3 +231,8 @@ body.in-thread .shell { grid-template-rows: 1fr; }
 .kind-video.remote-cam-off[data-state="active"] .call-ava { display: block; }
 .local-cam-off .call-local { visibility: hidden; }
 @media (min-width: 900px) { .call-local { width: 220px; height: 140px; top: auto; bottom: 32px; right: 24px; } .call-ctrls { gap: 22px; } }
+
+.rail-logo { width: 42px; height: 42px; border-radius: 11px; margin-bottom: 10px; box-shadow: 0 2px 8px #0003; background: #fff; }
+.list-head h1 { display: flex; align-items: center; gap: 10px; }
+.brand-mini { width: 30px; height: 30px; border-radius: 8px; }
+@media (min-width: 900px) { .brand-mini { display: none; } }

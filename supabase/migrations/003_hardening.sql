@@ -13,3 +13,8 @@ revoke insert on public.profiles, public.conversations, public.conversation_memb
 revoke update on public.conversation_members, public.messages from authenticated;
 revoke execute on all functions in schema public from anon;
 alter default privileges in schema public revoke execute on functions from anon;
+
+-- service_role (chỉ dùng phía máy chủ/Admin) cần toàn quyền để quản trị & dọn dữ liệu
+grant usage on schema public to service_role;
+grant all on all tables in schema public to service_role;
+grant execute on all functions in schema public to service_role;

@@ -22,20 +22,21 @@ cd tests && npm install && npm test          # RLS (PGlite)
 cd web && npm run build:qa && cd ../qa && npm install && npm run e2e   # cần google-chrome; coturn (turnserver) nếu Chrome chặn UDP
 ```
 
-## Đưa lên mạng (go-live)
-1. **Supabase** (gói Free): tạo project (region Singapore) → SQL Editor chạy lần lượt
-   `supabase/migrations/001_pichat.sql`, `002_storage_realtime.sql` (hoặc `supabase db push`).
-2. **Auth**
-   - Authentication → URL Configuration: Site URL = `https://giaangroup-ui.github.io/pichat/`, thêm Redirect URL đó.
-   - Email: bật Email OTP; Templates → *Magic Link* thêm mã `{{ .Token }}` (người dùng nhập mã 6 số trong app).
-     Nên cấu hình SMTP riêng (Gmail App Password / Resend) vì SMTP mặc định của Supabase chỉ ~2 email/giờ.
-   - Google: Google Cloud Console → OAuth client (Web) với redirect `https://<project>.supabase.co/auth/v1/callback` → dán Client ID/Secret vào Providers → Google.
-3. **Realtime**: Project Settings → Realtime: bật *Private channels* (không cho public). Publication `supabase_realtime` đã được migration thêm bảng.
-4. **TURN** (bắt buộc để gọi ổn định qua 4G/5G, mạng công ty): Metered.ca Open Relay / Cloudflare Calls TURN (free tier) → lấy URL, username, credential.
-   STUN `stun.l.google.com:19302` đã có sẵn nhưng chỉ đủ khi 2 máy cùng mạng thông thoáng.
-5. **GitHub Pages**: repo `giaangroup-ui/pichat` → Settings → Pages → Source: *GitHub Actions*; Settings → Secrets → Actions:
-   `VITE_SUPABASE_URL`, `VITE_SUPABASE_ANON_KEY`, `VITE_TURN_URLS`, `VITE_TURN_USERNAME`, `VITE_TURN_CREDENTIAL`. Push `main` → workflow `.github/workflows/deploy.yml` build + deploy.
-6. Thử 2 tài khoản Gmail thật trên 2 điện thoại: kết bạn → nhắn → gửi ảnh → gọi video qua 4G.
+## Đang chạy (go-live 01/12/2026)
+- **App:** https://giaangroup-ui.github.io/pichat/ (GitHub Pages, workflow `.github/workflows/deploy.yml`, tự build khi push `main`)
+- **Supabase:** project `pichat` (`fkccxzworbmxonqtqnnl`, Singapore, gói Free). Đã chạy migrations 001 → 003 bằng
+  `supabase db query --remote=fkccxzworbmxonqtqnnl -f supabase/migrations/<file>.sql`; cấu hình Auth trong `supabase/config.jsonc` (`supabase config push`).
+- **Secrets GitHub Actions:** `VITE_SUPABASE_URL`, `VITE_SUPABASE_ANON_KEY` (publishable key — KHÔNG bao giờ dùng service_role ở frontend). `VITE_TURN_*` để trống → chỉ có STUN.
+- **Kiểm tra máy chủ thật:** `PICHAT_ENV=<file env có SUPABASE_SERVICE_ROLE_KEY> node qa/live-smoke.mjs` (API) và `node qa/live-ui.mjs` (giao diện thật, 2 user tạm) — tự xoá user tạm.
+- **Logo:** `python3 web/scripts/gen-icons.py <logo.png>` sinh favicon/apple-touch/PWA/maskable và cập nhật theme-color.
+
+## Còn thiếu (cần chủ dự án)
+1. **SMTP riêng** (Gmail App Password hoặc Resend): SMTP mặc định của Supabase chỉ gửi ~2 email/giờ cho cả dự án và gói Free
+   không cho sửa mẫu email → email đăng nhập hiện là mẫu tiếng Anh có **liên kết** "Log In" (bấm là vào app). Có SMTP rồi thì bỏ comment khối
+   `template` trong `supabase/config.jsonc` (mẫu tiếng Việt có mã 6 số ở `supabase/templates/`) và `supabase config push`.
+2. **TURN** (Metered/Cloudflare): thêm secrets `VITE_TURN_URLS`, `VITE_TURN_USERNAME`, `VITE_TURN_CREDENTIAL` rồi chạy lại workflow. Thiếu TURN, gọi giữa hai mạng 4G khác nhau có thể không kết nối.
+3. **Google OAuth:** tạo OAuth client (Web) với redirect `https://fkccxzworbmxonqtqnnl.supabase.co/auth/v1/callback`, bật provider Google trong Supabase → nút "Tiếp tục với Google" tự hiện.
+4. Realtime "chỉ kênh private": app đã dùng kênh private cho gõ phím/cuộc gọi/online; danh sách tin dùng postgres_changes (đã lọc RLS). Không bật tuỳ chọn "Private only" trong Dashboard nếu chưa chuyển kênh `db-*` sang private.
 
 ## Giai đoạn 2
 Web Push khi app đóng (Edge Function + VAPID), gọi nhóm (SFU: LiveKit/Cloudflare Calls), chỉnh sửa tin, ghim/tìm trong hội thoại,

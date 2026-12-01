@@ -39,7 +39,7 @@ export function startApp(api, root) {
   const tabs = [['chats', 'chat', 'Tin nhắn'], ['contacts', 'contacts', 'Danh bạ'], ['me', 'user', 'Cá nhân']];
   const tabBtn = (id, icon, label) => h('button', { class: 'tab', 'data-tab': id, 'aria-label': label, onclick: () => { S.tab = id; if (S.active && innerWidth < 900) location.hash = ''; renderList(); renderTabs(); } }, ic(icon), h('span', { class: 'tab-lbl' }, label), h('b', { class: 'tab-badge', hidden: true }));
   const shell = h('div', { class: 'shell' },
-    h('nav', { class: 'rail' }, h('div', { class: 'rail-ava', id: 'rail-ava' }), ...tabs.map((t) => tabBtn(...t))),
+    h('nav', { class: 'rail' }, h('img', { class: 'rail-logo', src: 'icons/icon-192.png', alt: 'PiChat' }), h('div', { class: 'rail-ava', id: 'rail-ava' }), ...tabs.map((t) => tabBtn(...t))),
     h('section', { class: 'pane-list', id: 'list' }),
     h('section', { class: 'pane-thread', id: 'thread' }),
     h('nav', { class: 'bottom-tabs' }, ...tabs.map((t) => tabBtn(...t))));
@@ -58,7 +58,7 @@ export function startApp(api, root) {
   }
 
   // ───────────────────────── danh sách ─────────────────────────
-  function listHeader(title, ...actions) { return h('header', { class: 'list-head' }, h('h1', {}, title), h('div', { class: 'head-actions' }, ...actions)); }
+  function listHeader(title, ...actions) { return h('header', { class: 'list-head' }, h('h1', {}, h('img', { class: 'brand-mini', src: 'icons/icon-192.png', alt: '' }), title), h('div', { class: 'head-actions' }, ...actions)); }
   const iconBtn = (name, label, on, cls = '') => h('button', { class: 'icon-btn ' + cls, 'aria-label': label, title: label, onclick: on }, ic(name));
 
   function renderList() {
