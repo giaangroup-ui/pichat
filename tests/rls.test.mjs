@@ -199,3 +199,40 @@ test("phone: chuẩn hoá số VN, hồ sơ có phone, ẩn với người lạ,
   assert.equal((await db.query("select phone from profiles where id=$1", [Q])).rows[0].phone, "+84398887777");
   await rejects(signup(db, null, {}, "+84912345678"), /duplicate|unique/i);
 });
+
+test("invite: mã bí mật chỉ chủ đọc được, nhận lời mời → bạn bè ngay, chặn tự mời/mã sai/bị chặn, không trùng", async () => {
+  const X = await signup(db, "nguoimoi@gmail.com", { full_name: "Người Mời" });
+  const Y = await signup(db, "duocmoi@gmail.com", { full_name: "Được Mời" });
+  const Z = await signup(db, "khac@gmail.com", { full_name: "Khác" });
+  const code = (await rows(X, "select my_invite_code() c"))[0].c;
+  assert.match(code, /^[a-z0-9]{10}$/);
+  await rejects(as(db, Y, "select invite_code from profiles where id=$1", [X]), /permission denied/);
+  assert.equal((await rows(Y, "select my_invite_code() c"))[0].c !== code, true);
+  // người chưa đăng nhập xem được tên người mời khi biết mã; mã sai → rỗng
+  assert.deepEqual(await rows(null, "select display_name from invite_info($1)", [code.toUpperCase()]), [{ display_name: "Người Mời" }]);
+  assert.equal((await rows(null, "select * from invite_info('khongcoma1')")).length, 0);
+  await rejects(as(db, null, "select accept_invite($1)", [code]), DENY);
+  await rejects(as(db, null, "select my_invite_code()"), DENY);
+  await rejects(as(db, X, "select accept_invite($1)", [code]), /self invite/);
+  await rejects(as(db, Y, "select accept_invite('khongcoma1')"), /invalid invite/);
+  // nhận lời mời: bạn bè ngay, gọi lại không tạo trùng
+  assert.equal((await rows(Y, "select accept_invite($1) id", [code]))[0].id, X);
+  assert.equal((await rows(Y, "select accept_invite($1) id", [code]))[0].id, X);
+  const cs = await rows(X, "select status from contacts where (requester_id=$1 and addressee_id=$2) or (requester_id=$2 and addressee_id=$1)", [X, Y]);
+  assert.deepEqual(cs, [{ status: "accepted" }]);
+  // đang có lời mời chờ (Z → X) → nhận link của X thì thành bạn
+  await as(db, Z, "insert into contacts(requester_id, addressee_id) values ($1,$2)", [Z, X]);
+  await as(db, Z, "select accept_invite($1)", [code]);
+  assert.equal((await rows(X, "select status from contacts where requester_id=$1 and addressee_id=$2", [Z, X]))[0].status, "accepted");
+  // bị chặn → không kết bạn qua link
+  const W = await signup(db, "bichan@gmail.com");
+  const [r] = await rows(W, "insert into contacts(requester_id, addressee_id) values ($1,$2) returning id", [W, X]);
+  await as(db, X, "update contacts set status='blocked', blocked_by=$2 where id=$1", [r.id, X]);
+  await rejects(as(db, W, "select accept_invite($1)", [code]), /blocked/);
+  // đổi mã → link cũ hết hiệu lực; không ai sửa trực tiếp được invite_code
+  const code2 = (await rows(X, "select reset_invite_code() c"))[0].c;
+  assert.notEqual(code2, code);
+  const V = await signup(db, "muon@gmail.com");
+  await rejects(as(db, V, "select accept_invite($1)", [code]), /invalid invite/);
+  await rejects(as(db, X, "update profiles set invite_code='abcdefghij' where id=$1", [X]), /permission denied/);
+});

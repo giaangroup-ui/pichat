@@ -164,6 +164,18 @@ export async function createDemoBackend() {
       q = q.trim().toLowerCase().replace(/^@/, ''); if (q.length < 3) return [];
       return Object.values(U).filter((u) => u.id !== uid && (u.email === q || (ph && u.phone === ph) || u.username.startsWith(q))).map((u) => profile(load(), u.id));
     },
+    async myInviteCode() { return delay(localStorage.getItem(`${P}invite:${uid}`) || `inv${Object.keys(U).find((k) => U[k].id === uid).repeat(3)}demo`); },
+    async resetInviteCode() { const c = 'inv' + Math.random().toString(36).slice(2, 10).replace(/[^a-z0-9]/g, 'x'); localStorage.setItem(`${P}invite:${uid}`, c); return delay(c); },
+    async inviteInfo(code) { const k = Object.keys(U).find((x) => (localStorage.getItem(`${P}invite:${U[x].id}`) || `inv${x.repeat(3)}demo`) === code); return k ? { display_name: U[k].display_name, avatar_url: null } : null; },
+    async acceptInvite(code) {
+      const k = Object.keys(U).find((x) => (localStorage.getItem(`${P}invite:${U[x].id}`) || `inv${x.repeat(3)}demo`) === code);
+      if (!k) fail('invalid invite'); const inviter = U[k].id; if (inviter === uid) fail('self invite');
+      const s = load(); const r = s.contacts.find((x) => [x.requester_id, x.addressee_id].includes(uid) && [x.requester_id, x.addressee_id].includes(inviter));
+      if (r?.status === 'blocked') fail('blocked');
+      if (r) { if (r.status === 'pending') { r.status = 'accepted'; r.updated_at = now(); put('contacts', r); change('contacts', 'UPDATE', r); } }
+      else { const row = { id: rid(), requester_id: inviter, addressee_id: uid, status: 'accepted', blocked_by: null, created_at: now(), updated_at: now() }; put('contacts', row); change('contacts', 'INSERT', row); }
+      return delay(inviter);
+    },
     async listContacts() {
       const s = load();
       return s.contacts.filter((r) => [r.requester_id, r.addressee_id].includes(uid)).map((r) => { const o = r.requester_id === uid ? r.addressee_id : r.requester_id; return { ...r, incoming: r.addressee_id === uid, profile: profile(s, o), phone: r.status === 'accepted' ? Object.values(U).find((u) => u.id === o)?.phone || null : null }; });

@@ -210,6 +210,43 @@ try {
   });
   await A.close(); await B.close();
 
+  // ═════════════ LINK MỜI + QR ═════════════
+  const C = await newPage('C-mobile', MOB);
+  let invite;
+  await step('mời bạn: Danh bạ → "Mời bạn" có link, Sao chép, Chia sẻ, mã QR; tự mở link của mình bị chặn', async () => {
+    await C.goto(BASE + '?as=c&' + Q, { waitUntil: 'networkidle0' });
+    await C.waitForSelector('.conv-item');
+    await C.click('.bottom-tabs .tab[data-tab="contacts"]');
+    await C.click('#invite-btn');
+    await C.waitForSelector('#invite-qr svg');
+    invite = await C.$eval('#invite-link', (i) => i.value);
+    assert(/\?invite=invcccdemo$/.test(invite), 'link mời sai: ' + invite);
+    assert(await C.$('#invite-share') && await C.$('#invite-copy'), 'thiếu nút Chia sẻ / Sao chép');
+    assert((await C.$$eval('#invite-qr svg rect, #invite-qr svg path', (x) => x.length)) > 0, 'QR rỗng');
+    await C.click('#invite-copy');
+    await waitText(C, '.toast', 'Đã sao chép link mời');
+    assert((await C.evaluate(() => navigator.clipboard.readText())) === invite, 'clipboard không đúng link');
+    await sleep(300); await shot(C, '07-invite.png');
+    await C.goto(invite + '&' + Q, { waitUntil: 'networkidle0' });
+    await waitText(C, '.toast', 'link mời của chính bạn');
+    assert(!(await C.url()).includes('invite='), 'mã mời chưa được xoá khỏi URL');
+  });
+  const Dp = await newPage('D-mobile', MOB);
+  await step('mời bạn: người chưa đăng nhập mở link → "Bạn được Quang Huy mời" → đăng nhập → tự thành bạn bè 2 phía', async () => {
+    await Dp.goto(invite + '&' + Q, { waitUntil: 'networkidle0' });
+    await waitText(Dp, '#invite-banner', 'Bạn được Quang Huy mời');
+    assert(await Dp.$('#signup-form'), 'link mời nên mở sẵn tab Đăng ký');
+    await sleep(300); await shot(Dp, '08-invite-landing.png');
+    await Dp.click('[data-demo="d"]');
+    await waitText(Dp, '.toast', 'Bạn và Quang Huy đã là bạn bè');
+    await waitText(Dp, '.section', 'Quang Huy');
+    assert(await Dp.evaluate(() => [...document.querySelectorAll('.section')].some((s) => /^Bạn bè/.test(s.querySelector('h2')?.textContent) && s.textContent.includes('Quang Huy'))), 'D chưa thấy Quang Huy trong mục Bạn bè');
+    await C.click('.bottom-tabs .tab[data-tab="contacts"]');
+    await waitText(C, '.section', 'Thảo Nguyên');
+    assert(!(await Dp.evaluate(() => localStorage.getItem('pichat-invite'))), 'mã mời chưa được xoá sau khi dùng');
+  });
+  await C.close(); await Dp.close();
+
   // ═════════════ DESKTOP 1280x800 ═════════════
   const DESK = { width: 1280, height: 800 };
   const A2 = await newPage('A-desktop', DESK);

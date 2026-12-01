@@ -4,6 +4,7 @@ import { beep } from './sound.js';
 import { createCallManager } from './call.js';
 import { passwordField } from './pwfield.js';
 import { viError, fmtPhone, normalizeVnPhone } from './util.js';
+import { pendingInvite, clearInvite, inviteLink, inviteText, qrSvg, copyText } from './invite.js';
 
 const EMOJIS = '😀 😁 😂 🤣 😊 😍 😘 😎 🤔 😅 😢 😭 😡 😱 🥰 😴 🤗 🙏 👍 👎 👏 💪 🙌 👌 ✌️ 🤝 ❤️ 💔 🔥 ⭐ 🎉 🎂 🌹 ☕ 🍜 🏠 🏗️ 📐 📎 ✅ ❌ ⏰ 📞'.split(' ');
 
@@ -120,7 +121,7 @@ export function startApp(api, root) {
     }
     const section = (title, ...kids) => h('div', { class: 'section' }, h('h2', {}, title), ...kids);
     listEl.replaceChildren(
-      listHeader('Danh bạ', iconBtn('users', 'Tạo nhóm', openCreateGroup)),
+      listHeader('Danh bạ', h('button', { class: 'btn sm primary', id: 'invite-btn', onclick: openInvite }, 'Mời bạn'), iconBtn('users', 'Tạo nhóm', openCreateGroup)),
       h('div', { class: 'search-wrap' }, ic('search'), input, h('button', { class: 'btn sm primary find-btn', onclick: find }, 'Tìm')),
       results,
       h('div', { class: 'scroll' },
@@ -150,6 +151,7 @@ export function startApp(api, root) {
         h('div', { class: 'card menu' },
           h('button', { class: 'menu-item', id: 'install-btn', hidden: !window.__pichatInstall, onclick: () => window.__pichatInstall?.() }, ic('install'), 'Cài PiChat lên máy'),
           'Notification' in window ? h('button', { class: 'menu-item', onclick: async () => { const r = await Notification.requestPermission(); toast(r === 'granted' ? 'Đã bật thông báo' : 'Thông báo chưa được cho phép'); } }, ic('info'), 'Bật thông báo trên thiết bị') : null,
+          h('button', { class: 'menu-item', id: 'invite-me', onclick: openInvite }, ic('users'), 'Mời bạn dùng PiChat (link + mã QR)'),
           h('button', { class: 'menu-item', id: 'change-pw', onclick: openChangePassword }, ic('info'), 'Đổi / tạo mật khẩu'),
           h('button', { class: 'menu-item', id: 'set-phone', onclick: openSetPhone }, ic('phone'), api.phone ? 'Đổi số điện thoại đăng nhập' : 'Thêm số điện thoại đăng nhập'),
           h('button', { class: 'menu-item danger', onclick: async () => { await api.signOut(); } }, ic('logout'), 'Đăng xuất')),
@@ -170,6 +172,39 @@ export function startApp(api, root) {
         try { await api.updatePassword(pw.input.value); toast('Đã lưu mật khẩu'); close(); } catch (x) { err.textContent = viError(x); e.target.disabled = false; }
       } }, 'Lưu mật khẩu')]);
     setTimeout(() => pw.input.focus(), 50);
+  }
+
+  async function openInvite() {
+    let code; try { code = await api.myInviteCode(); } catch (e) { return toast(viError(e)); }
+    const link = h('input', { class: 'input', id: 'invite-link', readonly: true, 'aria-label': 'Link mời', onfocus: (e) => e.target.select() });
+    const qr = h('div', { class: 'invite-qr', id: 'invite-qr' });
+    const set = (c) => { link.value = inviteLink(c); qr.innerHTML = qrSvg(link.value); };
+    set(code);
+    modal('Mời bạn dùng PiChat', h('div', { class: 'invite' },
+      h('p', { class: 'muted sm' }, 'Gửi link qua Zalo, Messenger, SMS… hoặc cho bạn quét mã QR. Ai mở link và đăng nhập/đăng ký sẽ tự động thành bạn bè với bạn.'),
+      qr,
+      h('div', { class: 'row' }, link, h('button', { class: 'btn', id: 'invite-copy', onclick: async () => toast((await copyText(link.value)) ? 'Đã sao chép link mời' : 'Không sao chép được — hãy chọn và sao chép link') }, 'Sao chép')),
+      h('button', { class: 'link center-link', type: 'button', onclick: async () => { if (!confirm('Đổi link mời? Link và mã QR cũ sẽ không dùng được nữa.')) return; try { set(await api.resetInviteCode()); toast('Đã đổi link mời'); } catch (e) { toast(viError(e)); } } }, 'Đổi link mời (vô hiệu link cũ)')),
+    (close) => [h('button', { class: 'btn', onclick: close }, 'Đóng'),
+      h('button', { class: 'btn primary', id: 'invite-share', onclick: async () => {
+        const text = inviteText(link.value);
+        if (navigator.share) { try { await navigator.share({ title: 'PiChat', text }); } catch { /* người dùng huỷ */ } }
+        else toast((await copyText(text)) ? 'Đã sao chép lời mời — dán vào Zalo/Messenger/SMS để gửi' : 'Không chia sẻ được');
+      } }, 'Chia sẻ')]);
+  }
+  async function processInvite() {
+    const code = pendingInvite(); if (!code) return;
+    clearInvite();
+    try {
+      const inviter = await api.acceptInvite(code);
+      await loadContacts();
+      const p = S.profiles.get(inviter) || (await profileOf(inviter));
+      toast(`Bạn và ${p?.display_name || 'người mời'} đã là bạn bè trên PiChat`);
+      S.tab = 'contacts'; renderList();
+    } catch (e) {
+      const m = String(e?.message || e);
+      toast(/self invite/.test(m) ? 'Đây là link mời của chính bạn — hãy gửi nó cho bạn bè.' : /blocked/.test(m) ? 'Không thể kết bạn qua link mời này.' : /invalid invite/.test(m) ? 'Link mời không hợp lệ hoặc đã được đổi.' : viError(e));
+    }
   }
 
   function openSetPhone() {
@@ -534,6 +569,7 @@ export function startApp(api, root) {
     await Promise.all([loadConvs(), loadContacts()]);
     S.convs.filter((c) => c.unread > 0).forEach((c) => api.mark(c.id, false).catch(() => {}));
     route();
+    processInvite();
     document.body.classList.add('ready');
   })().catch((e) => toast('Lỗi tải dữ liệu: ' + e.message));
 

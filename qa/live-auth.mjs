@@ -5,7 +5,7 @@ import { createRequire } from 'node:module';
 const require = createRequire(new URL('../web/package.json', import.meta.url));
 const { createClient } = require('@supabase/supabase-js');
 const env = Object.fromEntries(fs.readFileSync(process.env.PICHAT_ENV, 'utf8').split('\n').filter(Boolean).map((l) => [l.slice(0, l.indexOf('=')), l.slice(l.indexOf('=') + 1)]));
-const SITE = process.argv[2], SHOT = process.argv[3];
+const SITE = process.argv[2], SHOT = process.argv[3], INVITE_SHOT = process.argv[4];
 const admin = createClient(env.VITE_SUPABASE_URL, env.SUPABASE_SERVICE_ROLE_KEY, { auth: { persistSession: false } });
 const email = `pichat-pw-${Date.now().toString(36)}@example.com`, phoneDigits = '39' + String(Math.floor(1e7 + Math.random() * 9e7)).slice(0, 7), phoneE164 = '+84' + phoneDigits, phoneTyped = `0${phoneDigits.slice(0, 2)}${phoneDigits[2]} ${phoneDigits.slice(3, 6)} ${phoneDigits.slice(6)}`, phoneShown = phoneTyped.slice(0, 4), pw1 = 'MatKhau#' + Math.random().toString(36).slice(2, 8), pw2 = 'MoiHon#' + Math.random().toString(36).slice(2, 8);
 let pass = 0, fail = 0; const errs = [];
@@ -80,6 +80,38 @@ try {
   await pa.type('#find-input', phoneTyped); await pa.click('.find-btn');
   await pa.waitForFunction(() => document.querySelector('.find-results')?.textContent.includes('Thử Số Điện Thoại'), { timeout: 10000, polling: 200 });
   ok('giao diện: tìm theo số điện thoại ra đúng người', true);
+  // ── link mời ──
+  await pa.click('#invite-btn'); await pa.waitForSelector('#invite-qr svg');
+  const link = await pa.$eval('#invite-link', (i) => i.value);
+  ok('link mời dạng ?invite=<mã 10 ký tự>', /\?invite=[a-z0-9]{10}$/.test(link) && link.startsWith(SITE), link.replace(/=.*/, '=…'));
+  ok('mã mời không chứa username/email/số', !link.includes('pichat-pw') && !link.includes(phoneDigits));
+  await pa.click('.modal header .icon-btn');
+  const ctxC = await b.createBrowserContext(); const pc = await ctxC.newPage(); await pc.setViewport({ width: 390, height: 844, isMobile: true, hasTouch: true, deviceScaleFactor: 2 });
+  pc.on('pageerror', (e) => errs.push(e.message));
+  await pc.goto(link, { waitUntil: 'networkidle0' });
+  await pc.waitForFunction(() => document.querySelector('#invite-banner:not([hidden])')?.textContent.includes('Bạn được Thử Gmail mời'), { timeout: 10000, polling: 200 });
+  ok('mở link khi chưa đăng nhập → "Bạn được Thử Gmail mời", tab Đăng ký', !!(await pc.$('#signup-form')) && !pc.url().includes('invite='));
+  await pc.evaluate(() => document.fonts.ready); await new Promise((r) => setTimeout(r, 500));
+  if (INVITE_SHOT) await pc.screenshot({ path: INVITE_SHOT });
+  await new Promise((r) => setTimeout(r, 300));
+  await pc.type('#signup-form input[name=name]', 'Thử Được Mời');
+  await pc.type('#signup-form input[name=username]', email.replace('pichat-pw-', 'pichat-pw-c-'));
+  await pc.type('#signup-form input[name="new-password"]', pw1); await pc.type('#signup-form input[name="confirm-password"]', pw1);
+  await pc.click('#signup-form button[type=submit]');
+  await pc.waitForFunction(() => [...document.querySelectorAll('.toast')].some((t) => t.textContent.includes('Bạn và Thử Gmail đã là bạn bè')), { timeout: 15000, polling: 200 });
+  await pc.waitForFunction(() => [...document.querySelectorAll('.section')].some((s) => /^Bạn bè/.test(s.querySelector('h2')?.textContent) && s.textContent.includes('Thử Gmail')), { timeout: 10000, polling: 200 });
+  ok('đăng ký qua link mời → tự thành bạn bè với người mời', true);
+  // người đã đăng nhập (SĐT) mở link → thành bạn; người mời giờ thấy số điện thoại của bạn
+  await pb.bringToFront(); await pb.goto(link, { waitUntil: 'networkidle0' });
+  await pb.waitForFunction(() => [...document.querySelectorAll('.toast')].some((t) => t.textContent.includes('đã là bạn bè')), { timeout: 15000, polling: 200 });
+  ok('người đã đăng nhập mở link → thành bạn bè', true);
+  ok('bạn bè thấy số điện thoại (friend_phones)', ((await ua.rpc('friend_phones')).data || []).some((r) => r.phone === phoneE164));
+  await pa.bringToFront(); await pa.reload({ waitUntil: 'networkidle0' }); await pa.click('.bottom-tabs .tab[data-tab="contacts"]');
+  await pa.waitForFunction((t) => document.querySelector('.friend-phone')?.textContent === t, { timeout: 10000, polling: 200 }, phoneTyped);
+  ok('giao diện: danh bạ người mời hiện số ĐT của bạn mới', true);
+  await pa.goto(link, { waitUntil: 'networkidle0' });
+  await pa.waitForFunction(() => [...document.querySelectorAll('.toast')].some((t) => t.textContent.includes('link mời của chính bạn')), { timeout: 10000, polling: 200 });
+  ok('tự mở link của mình → báo, không tự kết bạn', true);
 } catch (e) { fail++; console.log('✖ LỖI', e.message); }
 finally {
   ok('0 lỗi JS/console (bỏ qua 400 auth có chủ đích)', errs.length === 0, errs.slice(0, 3).join(' | '));

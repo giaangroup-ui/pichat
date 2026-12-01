@@ -248,3 +248,7 @@ body.in-thread .shell { grid-template-rows: 1fr; }
 .login-form .muted.center { margin-top: 2px; }
 .login-card .login-form > .lbl + .input, .login-card .login-form > .lbl + .pw-wrap { margin-top: -6px; }
 .friend-phone { display: block; color: var(--muted, #6b7280); text-decoration: none; }
+.invite-banner { width: 100%; max-width: 420px; margin: 0 auto 12px; padding: 12px 14px; border-radius: 14px; background: #e8f1ff; color: #0b3b8c; font-size: 14px; line-height: 1.45; }
+.invite-qr { display: grid; place-items: center; margin: 6px auto 12px; width: 200px; max-width: 70vw; }
+.invite-qr svg { width: 100%; height: auto; display: block; }
+.invite .row .input { flex: 1; min-width: 0; font-size: 13px; }

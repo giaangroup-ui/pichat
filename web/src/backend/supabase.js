@@ -102,6 +102,10 @@ export async function createSupabaseBackend() {
       return sb.storage.from('avatars').getPublicUrl(path).data.publicUrl;
     },
     async profiles(ids) { return ids.length ? ok(await sb.from('profiles').select(PCOLS).in('id', ids)) : []; },
+    async myInviteCode() { return ok(await sb.rpc('my_invite_code')); },
+    async resetInviteCode() { return ok(await sb.rpc('reset_invite_code')); },
+    async inviteInfo(code) { return (ok(await sb.rpc('invite_info', { code })) || [])[0] || null; },
+    async acceptInvite(code) { return ok(await sb.rpc('accept_invite', { code })); },
     async friendPhones() { return new Map(ok(await sb.rpc('friend_phones')).map((r) => [r.id, r.phone])); },
     async findUsers(q) { return ok(await sb.rpc('find_users', { q })); },
 

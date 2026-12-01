@@ -37,6 +37,11 @@ cd web && npm run build:qa && cd ../qa && npm install && npm run e2e   # cần g
   cột này bị ẩn với người dùng (chỉ đọc qua RPC `friend_phones()` — chính mình + bạn đã kết bạn); `find_users` tìm theo số chính xác (không theo một phần).
   Người dùng Gmail có thể "Thêm số điện thoại đăng nhập" trong Cá nhân. Tài khoản chỉ có số điện thoại chưa đặt lại mật khẩu được (cần SMS hoặc Gmail;
   Supabase hiện không cho tài khoản SĐT tự thêm email — lỗi `email_address_invalid`), quản trị có thể đặt lại mật khẩu trong Dashboard.
+- **Link mời + QR (v0.4.1):** Danh bạ / Cá nhân → "Mời bạn": link `…/pichat/?invite=<mã 10 ký tự>`, Sao chép, Chia sẻ (`navigator.share` → Zalo/Messenger/SMS),
+  mã QR tạo ngay trên máy (`qrcode-generator`). Migration `005_invite.sql`: `profiles.invite_code` bí mật (không cấp quyền đọc; chỉ chủ lấy qua `my_invite_code()`,
+  đổi bằng `reset_invite_code()`), `invite_info(code)` (tên người mời, cho cả khách chưa đăng nhập), `accept_invite(code)` kiểm mã trên máy chủ và tạo quan hệ
+  bạn bè `accepted` (chặn tự mời, mã sai, người đã bị chặn; không tạo trùng; lời mời đang chờ → thành bạn). Mã mời được giữ trong localStorage qua bước đăng ký.
+  Kiểm tra máy chủ thật: `PICHAT_ENV=... node qa/live-auth.mjs <URL> [ảnh-login.png] [ảnh-mời.png]`.
 - **Logo:** `python3 web/scripts/gen-icons.py <logo.png>` sinh favicon/apple-touch/PWA/maskable và cập nhật theme-color.
 
 ## Còn thiếu (cần chủ dự án)

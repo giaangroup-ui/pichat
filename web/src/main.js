@@ -5,6 +5,7 @@ import { h, toast, viError, parseLoginId } from './util.js';
 import { passwordField } from './pwfield.js';
 import { ic, I } from './icons.js';
 import { initPwa } from './pwa.js';
+import { captureInvite, pendingInvite } from './invite.js';
 
 const root = document.getElementById('app');
 let app = null;
@@ -21,7 +22,7 @@ function loginView(api, providers = { google: false }, initial = 'login') {
   const google = () => h('button', { class: 'btn google lg block', type: 'button', hidden: !providers.google, onclick: async () => { err.textContent = ''; try { await api.signInGoogle(); } catch (x) { err.textContent = viError(x); } } }, h('span', { class: 'ic', html: I.google }), 'Tiếp tục với Google');
   const or = () => h('div', { class: 'or', hidden: !providers.google }, h('span', {}, 'hoặc'));
   let lastEmail = '';
-  const idInput = () => h('input', { class: 'input lg', type: 'text', name: 'username', inputmode: 'email', autocapitalize: 'off', autocorrect: 'off', spellcheck: false, autocomplete: 'username', placeholder: 'ten.ban@gmail.com hoặc 0912 345 678', 'aria-label': 'Gmail hoặc số điện thoại', value: lastEmail, required: true, oninput: (e) => (lastEmail = e.target.value.trim()) });
+  const idInput = () => h('input', { class: 'input lg', type: 'text', name: 'username', inputmode: 'email', autocapitalize: 'off', autocorrect: 'off', spellcheck: false, autocomplete: 'username', placeholder: 'Gmail hoặc 0912 345 678', 'aria-label': 'Gmail hoặc số điện thoại', value: lastEmail, required: true, oninput: (e) => (lastEmail = e.target.value.trim()) });
   const ID_LABEL = 'Gmail hoặc số điện thoại';
 
   function show(mode) {
@@ -69,6 +70,9 @@ function loginView(api, providers = { google: false }, initial = 'login') {
     }
   }
   show(initial);
+  const inviteBox = h('div', { class: 'invite-banner', id: 'invite-banner', hidden: true });
+  const code = pendingInvite();
+  if (code) api.inviteInfo?.(code).then((p) => { if (!p) return; inviteBox.replaceChildren(h('b', {}, `Bạn được ${p.display_name} mời`), h('span', {}, ' kết nối trên PiChat. Đăng ký hoặc đăng nhập — hai bạn sẽ tự động thành bạn bè.')); inviteBox.hidden = false; }).catch(() => {});
   const demo = import.meta.env.VITE_DEMO_MODE === 'true' && api.mode === 'demo' ? h('div', { class: 'demo-box' }, h('b', {}, 'Chế độ kiểm thử — đăng nhập nhanh (mật khẩu mẫu: pichat123)'),
     h('div', { class: 'demo-users' }, ...Object.entries(api.demoUsers).map(([k, u]) => h('button', { class: 'btn sm', 'data-demo': k, onclick: () => api.signInAs(k) }, u.display_name)))) : null;
   return h('main', { class: 'login' },
@@ -76,7 +80,7 @@ function loginView(api, providers = { google: false }, initial = 'login') {
       h('img', { class: 'login-logo', src: 'icons/icon-192.png', alt: 'PiChat' }),
       h('h1', {}, 'PiChat'),
       h('p', {}, 'Nhắn tin, gửi ảnh, tệp, ghi âm và gọi thoại · video miễn phí cho đồng nghiệp và bạn bè.')),
-    card, demo,
+    inviteBox, card, demo,
     h('p', { class: 'login-foot muted sm' }, 'Dữ liệu tin nhắn chỉ thành viên hội thoại xem được.'));
 }
 
@@ -101,11 +105,16 @@ function render(api, user) {
   document.body.classList.toggle('logged-in', !!user);
   if (user && api.recovery) { root.replaceChildren(setPasswordView(api, () => render(api, user))); return; }
   if (user) app = startApp(api, root);
-  else { const v = loginView(api); root.replaceChildren(v); api.providers?.().then((p) => { if (p.google && !app) root.replaceChildren(loginView(api, p)); }); }
+  else {
+    const first = pendingInvite() ? 'signup' : 'login';
+    root.replaceChildren(loginView(api, undefined, first));
+    api.providers?.().then((p) => { if (p.google && !app) root.replaceChildren(loginView(api, p, first)); });
+  }
 }
 
 (async () => {
   initPwa();
+  captureInvite();
   let api;
   try { api = await loadBackend(); } catch (e) {
     root.replaceChildren(h('main', { class: 'login' }, h('div', { class: 'login-card' }, h('h2', {}, 'Chưa cấu hình máy chủ'), h('p', { class: 'muted' }, e.message))));
