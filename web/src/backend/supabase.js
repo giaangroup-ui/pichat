@@ -3,6 +3,7 @@ import { emitter, rid, extOf } from './emitter.js';
 
 const URL_ = import.meta.env.VITE_SUPABASE_URL;
 const KEY = import.meta.env.VITE_SUPABASE_ANON_KEY;
+const PCOLS = 'id,username,display_name,avatar_url,last_seen,created_at'; // cột phone bị ẩn (chỉ đọc qua RPC friend_phones)
 
 export function iceServers() {
   const list = [{ urls: 'stun:stun.l.google.com:19302' }];
@@ -69,6 +70,7 @@ export async function createSupabaseBackend() {
     recovery: recoveryLink,
     get uid() { return user?.id || null; },
     get email() { return user?.email || ''; },
+    get phone() { return user?.phone ? '+' + String(user.phone).replace(/^\+/, '') : ''; },
     async sendOtp(email) { ok(await sb.auth.signInWithOtp({ email, options: { shouldCreateUser: true, emailRedirectTo: location.origin + location.pathname } })); },
     async verifyOtp(email, token) { ok(await sb.auth.verifyOtp({ email, token, type: 'email' })); },
     // Google chỉ hiện khi đã bật provider trên Supabase
@@ -76,30 +78,39 @@ export async function createSupabaseBackend() {
       try { const r = await fetch(`${URL_}/auth/v1/settings`, { headers: { apikey: KEY } }); const j = await r.json(); return { google: !!j.external?.google }; } catch { return { google: false }; }
     },
     async signInGoogle() { ok(await sb.auth.signInWithOAuth({ provider: 'google', options: { redirectTo: location.origin + location.pathname } })); },
-    async signUpPassword(email, password, name) {
-      const d = ok(await sb.auth.signUp({ email, password, options: { data: { full_name: name }, emailRedirectTo: location.origin + location.pathname } }));
+    // id = { kind: 'email'|'phone', value } (số điện thoại E.164; không gửi SMS — sms.enable_confirmations=false)
+    async signUpPassword(id, password, name) {
+      if (typeof id === 'string') id = { kind: 'email', value: id };
+      const cred = id.kind === 'phone' ? { phone: id.value } : { email: id.value, options: { emailRedirectTo: location.origin + location.pathname } };
+      const d = ok(await sb.auth.signUp({ ...cred, password, options: { ...cred.options, data: { full_name: name } } }));
       if (!d.session) throw new Error('confirm_required');
     },
-    async signInPassword(email, password) { ok(await sb.auth.signInWithPassword({ email, password })); },
+    async signInPassword(id, password) {
+      if (typeof id === 'string') id = { kind: 'email', value: id };
+      ok(await sb.auth.signInWithPassword(id.kind === 'phone' ? { phone: id.value, password } : { email: id.value, password }));
+    },
+    async setPhone(phone) { const d = ok(await sb.auth.updateUser({ phone })); if (d?.user) user = d.user; },
     async sendReset(email) { ok(await sb.auth.resetPasswordForEmail(email, { redirectTo: location.origin + location.pathname })); },
     async updatePassword(password) { ok(await sb.auth.updateUser({ password })); api.recovery = false; },
     async signOut() { await sb.auth.signOut(); },
 
-    async me() { return ok(await sb.from('profiles').select('*').eq('id', user.id).single()); },
-    async updateProfile(patch) { return ok(await sb.from('profiles').update(patch).eq('id', user.id).select().single()); },
+    async me() { return ok(await sb.from('profiles').select(PCOLS).eq('id', user.id).single()); },
+    async updateProfile(patch) { return ok(await sb.from('profiles').update(patch).eq('id', user.id).select(PCOLS).single()); },
     async uploadAvatar(file) {
       const path = `${user.id}/avatar-${Date.now()}.${extOf(file.name, file.type)}`;
       ok(await sb.storage.from('avatars').upload(path, file, { contentType: file.type, upsert: true }));
       return sb.storage.from('avatars').getPublicUrl(path).data.publicUrl;
     },
-    async profiles(ids) { return ids.length ? ok(await sb.from('profiles').select('*').in('id', ids)) : []; },
+    async profiles(ids) { return ids.length ? ok(await sb.from('profiles').select(PCOLS).in('id', ids)) : []; },
+    async friendPhones() { return new Map(ok(await sb.rpc('friend_phones')).map((r) => [r.id, r.phone])); },
     async findUsers(q) { return ok(await sb.rpc('find_users', { q })); },
 
     async listContacts() {
       const rows = ok(await sb.from('contacts').select('*').order('updated_at', { ascending: false }));
       const ids = [...new Set(rows.map((r) => (r.requester_id === user.id ? r.addressee_id : r.requester_id)))];
-      const profs = new Map((await api.profiles(ids)).map((p) => [p.id, p]));
-      return rows.map((r) => { const other = r.requester_id === user.id ? r.addressee_id : r.requester_id; return { ...r, incoming: r.addressee_id === user.id, profile: profs.get(other) }; });
+      const [plist, phones] = await Promise.all([api.profiles(ids), api.friendPhones().catch(() => new Map())]);
+      const profs = new Map(plist.map((p) => [p.id, p]));
+      return rows.map((r) => { const other = r.requester_id === user.id ? r.addressee_id : r.requester_id; return { ...r, incoming: r.addressee_id === user.id, profile: profs.get(other), phone: r.status === 'accepted' ? phones.get(other) || null : null }; });
     },
     async requestContact(uid) { ok(await sb.from('contacts').insert({ requester_id: user.id, addressee_id: uid })); },
     async respondContact(id, accept) {

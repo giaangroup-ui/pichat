@@ -3,21 +3,22 @@
  * "realtime" qua BroadcastChannel giữa các tab cùng trình duyệt. Không bao giờ vào bản production.
  */
 import { emitter, rid, extOf } from './emitter.js';
+import { normalizeVnPhone } from '../util.js';
 
 const bc = new BroadcastChannel('pichat-demo');
 const now = () => new Date().toISOString();
 const ago = (min) => new Date(Date.now() - min * 60000).toISOString();
 
 const U = {
-  a: { id: 'd0000000-0000-4000-8000-00000000000a', email: 'anh.giap@gmail.com', username: 'anh.giap', display_name: 'Anh Giáp', color: 0 },
-  b: { id: 'd0000000-0000-4000-8000-00000000000b', email: 'minhthu.hp@gmail.com', username: 'minhthu.hp', display_name: 'Minh Thư', color: 1 },
+  a: { id: 'd0000000-0000-4000-8000-00000000000a', email: 'anh.giap@gmail.com', phone: '+84912000001', username: 'anh.giap', display_name: 'Anh Giáp', color: 0 },
+  b: { id: 'd0000000-0000-4000-8000-00000000000b', email: 'minhthu.hp@gmail.com', phone: '+84987000002', username: 'minhthu.hp', display_name: 'Minh Thư', color: 1 },
   c: { id: 'd0000000-0000-4000-8000-00000000000c', email: 'quanghuy.kc@gmail.com', username: 'quanghuy.kc', display_name: 'Quang Huy', color: 2 },
-  d: { id: 'd0000000-0000-4000-8000-00000000000d', email: 'thaonguyen.mep@gmail.com', username: 'thaonguyen.mep', display_name: 'Thảo Nguyên', color: 3 },
+  d: { id: 'd0000000-0000-4000-8000-00000000000d', email: 'thaonguyen.mep@gmail.com', phone: '+84356000004', username: 'thaonguyen.mep', display_name: 'Thảo Nguyên', color: 3 },
 };
 export const DEMO_USERS = U;
 
 function seed() {
-  const profiles = Object.values(U).map(({ email, color, ...p }) => ({ ...p, avatar_url: null, last_seen: ago(30), created_at: ago(9000) }));
+  const profiles = Object.values(U).map(({ email, phone, color, ...p }) => ({ ...p, avatar_url: null, last_seen: ago(30), created_at: ago(9000) }));
   const ab = 'd1000000-0000-4000-8000-0000000000ab', grp = 'd1000000-0000-4000-8000-0000000000f1', ac = 'd1000000-0000-4000-8000-0000000000ac';
   const conv = (id, type, title, mins) => ({ id, type, title, avatar_url: null, created_at: ago(mins), last_message_at: ago(mins) });
   const mem = (c, u, role = 'member', mins = 9000) => ({ conversation_id: c, user_id: U[u].id, role, joined_at: ago(mins) });
@@ -131,6 +132,8 @@ export async function createDemoBackend() {
     async init() { announce(); return uid ? { id: uid } : null; },
     get uid() { return uid; },
     get email() { return Object.values(U).find((u) => u.id === uid)?.email || ''; },
+    get phone() { return Object.values(U).find((u) => u.id === uid)?.phone || ''; },
+    async setPhone(phone) { if (Object.values(U).some((u) => u.phone === phone && u.id !== uid)) fail('phone_exists'); Object.values(U).find((u) => u.id === uid).phone = phone; return delay(); },
     async sendOtp(email) { if (!Object.values(U).some((u) => u.email === email.trim().toLowerCase())) fail('Demo: dùng một trong các Gmail mẫu bên dưới.'); return delay(); },
     async verifyOtp(email, token) {
       if (token !== '123456') fail('Mã không đúng (demo: 123456).');
@@ -141,8 +144,9 @@ export async function createDemoBackend() {
     async providers() { return { google: true }; },
     recovery: false,
     async signUpPassword() { fail('Demo: dùng tài khoản mẫu (mật khẩu pichat123).'); },
-    async signInPassword(email, password) {
-      const u = Object.values(U).find((x) => x.email === email.trim().toLowerCase());
+    async signInPassword(id, password) {
+      if (typeof id === 'string') id = { kind: 'email', value: id.trim().toLowerCase() };
+      const u = Object.values(U).find((x) => (id.kind === 'phone' ? x.phone === id.value : x.email === id.value));
       if (!u || password !== 'pichat123') fail('Invalid login credentials');
       uid = u.id; sessionStorage.setItem('pichat-demo-uid', uid); announce(); ev.emit('auth', { id: uid });
     },
@@ -156,12 +160,13 @@ export async function createDemoBackend() {
     async uploadAvatar(file) { return fileToDataUrl(file); },
     async profiles(ids) { const s = load(); return s.profiles.filter((p) => ids.includes(p.id)); },
     async findUsers(q) {
+      const ph = normalizeVnPhone(q);
       q = q.trim().toLowerCase().replace(/^@/, ''); if (q.length < 3) return [];
-      return Object.values(U).filter((u) => u.id !== uid && (u.email === q || u.username.startsWith(q))).map((u) => profile(load(), u.id));
+      return Object.values(U).filter((u) => u.id !== uid && (u.email === q || (ph && u.phone === ph) || u.username.startsWith(q))).map((u) => profile(load(), u.id));
     },
     async listContacts() {
       const s = load();
-      return s.contacts.filter((r) => [r.requester_id, r.addressee_id].includes(uid)).map((r) => ({ ...r, incoming: r.addressee_id === uid, profile: profile(s, r.requester_id === uid ? r.addressee_id : r.requester_id) }));
+      return s.contacts.filter((r) => [r.requester_id, r.addressee_id].includes(uid)).map((r) => { const o = r.requester_id === uid ? r.addressee_id : r.requester_id; return { ...r, incoming: r.addressee_id === uid, profile: profile(s, o), phone: r.status === 'accepted' ? Object.values(U).find((u) => u.id === o)?.phone || null : null }; });
     },
     async requestContact(other) {
       const s = load();

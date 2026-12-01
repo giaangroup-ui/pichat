@@ -2,7 +2,7 @@
 import { PGlite } from "@electric-sql/pglite";
 import fs from "node:fs";
 const read = (rel) => fs.readFileSync(new URL(rel, import.meta.url), "utf8");
-export const MIGRATIONS = ["../supabase/migrations/001_pichat.sql", "../supabase/migrations/002_storage_realtime.sql", "../supabase/migrations/003_hardening.sql"];
+export const MIGRATIONS = ["../supabase/migrations/001_pichat.sql", "../supabase/migrations/002_storage_realtime.sql", "../supabase/migrations/003_hardening.sql", "../supabase/migrations/004_phone.sql"];
 
 export async function makeDb() {
   const db = new PGlite();
@@ -22,10 +22,10 @@ export async function as(db, uid, sql, params = [], { topic } = {}) {
   });
 }
 let n = 0;
-export async function signup(db, email, meta = {}) {
+export async function signup(db, email, meta = {}, phone = null) {
   n += 1;
   const id = `00000000-0000-4000-8000-${String(n).padStart(12, "0")}`;
-  await db.query("insert into auth.users(id, email, raw_user_meta_data) values ($1, $2, $3)", [id, email, meta]);
+  await db.query("insert into auth.users(id, email, raw_user_meta_data, phone) values ($1, $2, $3, $4)", [id, email, meta, phone]);
   return id;
 }
 export async function rejects(p, re) {

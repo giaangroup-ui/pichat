@@ -67,10 +67,38 @@ export function linkify(text) {
   return esc(text).replace(/(https?:\/\/[^\s<]+)/g, '<a href="$1" target="_blank" rel="noopener noreferrer">$1</a>').replace(/\n/g, '<br>');
 }
 
-/** Dịch lỗi Supabase Auth sang tiếng Việt */
-export function viError(e) {
+/** Ô "Gmail hoặc số điện thoại": trả { kind:'email'|'phone', value } hoặc { error } */
+export function normalizeVnPhone(v) {
+  let d = String(v || '').replace(/[\s.()\-]/g, '');
+  if (/^\+84/.test(d)) d = d.slice(3);
+  else if (/^84\d{9}$/.test(d)) d = d.slice(2);
+  else if (/^0\d{9}$/.test(d)) d = d.slice(1);
+  else return null;
+  return /^[35789]\d{8}$/.test(d) ? '+84' + d : null;
+}
+export function parseLoginId(v) {
+  v = String(v || '').trim();
+  if (!v) return { error: 'Hãy nhập Gmail hoặc số điện thoại' };
+  if (v.includes('@')) return /^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(v) ? { kind: 'email', value: v.toLowerCase() } : { error: 'Gmail chưa đúng định dạng' };
+  if (/^[+\d\s.()\-]+$/.test(v)) { const p = normalizeVnPhone(v); return p ? { kind: 'phone', value: p } : { error: 'Số điện thoại chưa đúng (VD: 0912 345 678 hoặc +84 912 345 678)' }; }
+  return { error: 'Hãy nhập Gmail (có @) hoặc số điện thoại' };
+}
+/** +84912345678 → 0912 345 678 */
+export function fmtPhone(p) {
+  const m = /^\+84(\d{3})(\d{3})(\d{3})$/.exec(p || '') || /^84(\d{3})(\d{3})(\d{3})$/.exec(p || '');
+  return m ? `0${m[1]} ${m[2]} ${m[3]}` : p || '';
+}
+
+/** Dịch lỗi Supabase Auth sang tiếng Việt (kind = 'phone' khi người dùng dùng số điện thoại) */
+export function viError(e, kind = 'email') {
   const m = String(e?.message || e || '');
+  const ph = kind === 'phone';
   const map = [
+    [/phone_exists|phone.*already|already.*phone/i, 'Số điện thoại này đã thuộc tài khoản khác.'],
+    [/invalid login credentials/i, ph ? 'Sai số điện thoại hoặc mật khẩu.' : 'Sai Gmail hoặc mật khẩu.'],
+    [/user already registered|already been registered|email_exists|user_already_exists/i, ph ? 'Số điện thoại này đã có tài khoản — hãy đăng nhập.' : 'Gmail này đã có tài khoản — hãy đăng nhập (hoặc dùng «Quên mật khẩu»).'],
+    [/invalid phone|phone.*(format|invalid)|validation_failed.*phone/i, 'Số điện thoại không hợp lệ.'],
+    [/phone.*(disabled|not enabled)|phone_provider_disabled|sms.*(provider|send)|error sending (sms|confirmation sms)/i, 'Đăng nhập bằng số điện thoại tạm thời chưa hoạt động. Hãy dùng Gmail.'],
     [/rate limit|too many requests|over_email_send_rate_limit/i, 'Hệ thống đã gửi quá nhiều email trong giờ này, vui lòng đăng nhập bằng mật khẩu hoặc thử lại sau.'],
     [/for security purposes, you can only request this after (\d+) seconds?/i, (x) => `Vui lòng đợi ${x[1]} giây rồi thử lại.`],
     [/invalid login credentials/i, 'Sai Gmail hoặc mật khẩu.'],

@@ -1,7 +1,7 @@
 import './style.css';
 import { loadBackend } from './backend/index.js';
 import { startApp } from './app.js';
-import { h, toast, viError } from './util.js';
+import { h, toast, viError, parseLoginId } from './util.js';
 import { passwordField } from './pwfield.js';
 import { ic, I } from './icons.js';
 import { initPwa } from './pwa.js';
@@ -9,59 +9,62 @@ import { initPwa } from './pwa.js';
 const root = document.getElementById('app');
 let app = null;
 
-const isEmail = (v) => /^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(v);
 
 function loginView(api, providers = { google: false }, initial = 'login') {
   const err = h('div', { class: 'login-err', role: 'alert' });
   const card = h('div', { class: 'login-card' });
   const busy = (btn, on, label) => { btn.disabled = on; btn.textContent = on ? 'Đang xử lý…' : label; };
-  const fail = (btn, label, x) => { err.textContent = viError(x); busy(btn, false, label); };
+  const fail = (btn, label, x, kind) => { err.textContent = viError(x, kind); busy(btn, false, label); };
   const tabs = (active) => h('div', { class: 'auth-tabs', role: 'tablist' },
     h('button', { type: 'button', role: 'tab', class: active === 'login' ? 'on' : '', 'aria-selected': active === 'login', onclick: () => show('login') }, 'Đăng nhập'),
     h('button', { type: 'button', role: 'tab', class: active === 'signup' ? 'on' : '', 'aria-selected': active === 'signup', onclick: () => show('signup') }, 'Đăng ký'));
   const google = () => h('button', { class: 'btn google lg block', type: 'button', hidden: !providers.google, onclick: async () => { err.textContent = ''; try { await api.signInGoogle(); } catch (x) { err.textContent = viError(x); } } }, h('span', { class: 'ic', html: I.google }), 'Tiếp tục với Google');
   const or = () => h('div', { class: 'or', hidden: !providers.google }, h('span', {}, 'hoặc'));
   let lastEmail = '';
-  const emailInput = (ac = 'username') => h('input', { class: 'input lg', type: 'email', name: 'email', inputmode: 'email', autocomplete: ac === 'username' ? 'username email' : 'email', placeholder: 'ten.ban@gmail.com', 'aria-label': 'Gmail', value: lastEmail, required: true, oninput: (e) => (lastEmail = e.target.value.trim().toLowerCase()) });
+  const idInput = () => h('input', { class: 'input lg', type: 'text', name: 'username', inputmode: 'email', autocapitalize: 'off', autocorrect: 'off', spellcheck: false, autocomplete: 'username', placeholder: 'ten.ban@gmail.com hoặc 0912 345 678', 'aria-label': 'Gmail hoặc số điện thoại', value: lastEmail, required: true, oninput: (e) => (lastEmail = e.target.value.trim()) });
+  const ID_LABEL = 'Gmail hoặc số điện thoại';
 
   function show(mode) {
     err.textContent = '';
     if (mode === 'login') {
-      const email = emailInput(); const pw = passwordField({ autocomplete: 'current-password' });
+      const email = idInput(); const pw = passwordField({ autocomplete: 'current-password' });
       const btn = h('button', { class: 'btn primary lg block', type: 'submit' }, 'Đăng nhập');
       card.replaceChildren(tabs('login'), google(), or(), h('form', { class: 'login-form', id: 'login-form', method: 'post', action: '#', onsubmit: async (e) => {
         e.preventDefault(); err.textContent = '';
-        const em = email.value.trim().toLowerCase(); if (!isEmail(em)) { err.textContent = 'Gmail chưa đúng định dạng'; return; }
-        busy(btn, true); try { await api.signInPassword(em, pw.input.value); } catch (x) { fail(btn, 'Đăng nhập', x); }
-      } }, h('label', { class: 'lbl' }, 'Gmail'), email, h('label', { class: 'lbl' }, 'Mật khẩu'), pw.el, btn,
+        const id = parseLoginId(email.value); if (id.error) { err.textContent = id.error; return; }
+        if (!pw.input.value) { err.textContent = 'Hãy nhập mật khẩu'; return; }
+        busy(btn, true); try { await api.signInPassword(id, pw.input.value); } catch (x) { fail(btn, 'Đăng nhập', x, id.kind); }
+      } }, h('label', { class: 'lbl' }, ID_LABEL), email, h('label', { class: 'lbl' }, 'Mật khẩu'), pw.el, btn,
         h('button', { class: 'link center-link', type: 'button', onclick: () => show('link') }, 'Quên mật khẩu / đăng nhập bằng link email')), err);
       setTimeout(() => (lastEmail ? pw.input : email).focus(), 50);
     } else if (mode === 'signup') {
       const name = h('input', { class: 'input lg', name: 'name', autocomplete: 'name', placeholder: 'Họ và tên', 'aria-label': 'Họ và tên', maxlength: 60, required: true });
-      const email = emailInput('email'); const pw = passwordField({ autocomplete: 'new-password', name: 'new-password', placeholder: 'Mật khẩu (ít nhất 8 ký tự)' }); const pw2 = passwordField({ autocomplete: 'new-password', name: 'confirm-password', placeholder: 'Nhập lại mật khẩu' });
+      const email = idInput(); const pw = passwordField({ autocomplete: 'new-password', name: 'new-password', placeholder: 'Mật khẩu (ít nhất 8 ký tự)' }); const pw2 = passwordField({ autocomplete: 'new-password', name: 'confirm-password', placeholder: 'Nhập lại mật khẩu' });
       const btn = h('button', { class: 'btn primary lg block', type: 'submit' }, 'Tạo tài khoản');
       card.replaceChildren(tabs('signup'), h('form', { class: 'login-form', id: 'signup-form', method: 'post', action: '#', onsubmit: async (e) => {
         e.preventDefault(); err.textContent = '';
-        const em = email.value.trim().toLowerCase();
         if (!name.value.trim()) { err.textContent = 'Hãy nhập họ tên'; return; }
-        if (!isEmail(em)) { err.textContent = 'Gmail chưa đúng định dạng'; return; }
+        const id = parseLoginId(email.value); if (id.error) { err.textContent = id.error; return; }
         if (pw.input.value.length < 8) { err.textContent = 'Mật khẩu cần ít nhất 8 ký tự'; return; }
         if (pw.input.value !== pw2.input.value) { err.textContent = 'Hai mật khẩu chưa khớp'; return; }
-        busy(btn, true); try { await api.signUpPassword(em, pw.input.value, name.value.trim()); } catch (x) { fail(btn, 'Tạo tài khoản', x); }
-      } }, h('label', { class: 'lbl' }, 'Họ và tên'), name, h('label', { class: 'lbl' }, 'Gmail'), email, h('label', { class: 'lbl' }, 'Mật khẩu'), pw.el, pw2.el, btn,
+        busy(btn, true); try { await api.signUpPassword(id, pw.input.value, name.value.trim()); } catch (x) { fail(btn, 'Tạo tài khoản', x, id.kind); }
+      } }, h('label', { class: 'lbl' }, 'Họ và tên'), name, h('label', { class: 'lbl' }, ID_LABEL), email, h('label', { class: 'lbl' }, 'Mật khẩu'), pw.el, pw2.el, btn,
         h('p', { class: 'muted sm center' }, 'Đăng ký một lần — lần sau mở app là vào luôn, tới khi bạn bấm Đăng xuất.')), err);
       setTimeout(() => name.focus(), 50);
     } else if (mode === 'link') {
-      const email = emailInput('email');
+      const email = idInput();
       const b1 = h('button', { class: 'btn primary lg block', type: 'button' }, 'Gửi link đặt lại mật khẩu');
       const b2 = h('button', { class: 'btn lg block', type: 'button' }, 'Gửi link đăng nhập (không cần mật khẩu)');
       const go = (btn, label, fn, done) => async () => {
-        err.textContent = ''; const em = email.value.trim().toLowerCase(); if (!isEmail(em)) { err.textContent = 'Gmail chưa đúng định dạng'; return; }
+        err.textContent = ''; const id = parseLoginId(email.value); if (id.error) { err.textContent = id.error; return; }
+        if (id.kind === 'phone') { err.textContent = 'Tài khoản số điện thoại chưa thể đặt lại mật khẩu qua SMS. Nếu bạn đã thêm số này vào tài khoản Gmail, hãy nhập Gmail đó; nếu không, hãy nhờ quản trị PiChat hỗ trợ.'; return; }
+        const em = id.value;
         busy(btn, true); try { await fn(em); card.replaceChildren(h('div', { class: 'login-form' }, h('p', {}, done(em)), h('p', { class: 'muted sm' }, 'Mở Gmail (xem cả Spam/Quảng cáo) và bấm link trong email trên chính thiết bị này.'), h('button', { class: 'btn lg block', type: 'button', onclick: () => show('login') }, 'Quay lại đăng nhập'))); } catch (x) { fail(btn, label, x); }
       };
       b1.onclick = go(b1, 'Gửi link đặt lại mật khẩu', (em) => api.sendReset(em), (em) => `Đã gửi link đặt lại mật khẩu tới ${em}.`);
       b2.onclick = go(b2, 'Gửi link đăng nhập (không cần mật khẩu)', (em) => api.sendOtp(em), (em) => `Đã gửi link đăng nhập tới ${em}.`);
-      card.replaceChildren(h('div', { class: 'login-form' }, h('h3', { class: 'auth-title' }, 'Quên mật khẩu'), h('label', { class: 'lbl' }, 'Gmail của bạn'), email, b1, b2,
+      card.replaceChildren(h('div', { class: 'login-form' }, h('h3', { class: 'auth-title' }, 'Quên mật khẩu'), h('label', { class: 'lbl' }, ID_LABEL), email, b1, b2,
+        h('p', { class: 'muted sm' }, 'Link được gửi qua Gmail. Tài khoản chỉ có số điện thoại hiện chưa đặt lại mật khẩu qua SMS được.'),
         h('button', { class: 'link center-link', type: 'button', onclick: () => show('login') }, '← Quay lại đăng nhập')), err);
     }
   }

@@ -247,3 +247,4 @@ body.in-thread .shell { grid-template-rows: 1fr; }
 .center-link { align-self: center; margin-top: 4px; }
 .login-form .muted.center { margin-top: 2px; }
 .login-card .login-form > .lbl + .input, .login-card .login-form > .lbl + .pw-wrap { margin-top: -6px; }
+.friend-phone { display: block; color: var(--muted, #6b7280); text-decoration: none; }

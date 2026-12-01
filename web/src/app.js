@@ -3,7 +3,7 @@ import { ic, I } from './icons.js';
 import { beep } from './sound.js';
 import { createCallManager } from './call.js';
 import { passwordField } from './pwfield.js';
-import { viError } from './util.js';
+import { viError, fmtPhone, normalizeVnPhone } from './util.js';
 
 const EMOJIS = '😀 😁 😂 🤣 😊 😍 😘 😎 🤔 😅 😢 😭 😡 😱 🥰 😴 🤗 🙏 👍 👎 👏 💪 🙌 👌 ✌️ 🤝 ❤️ 💔 🔥 ⭐ 🎉 🎂 🌹 ☕ 🍜 🏠 🏗️ 📐 📎 ✅ ❌ ⏰ 📞'.split(' ');
 
@@ -103,7 +103,7 @@ export function startApp(api, root) {
     const incoming = S.contacts.filter((c) => c.status === 'pending' && c.incoming);
     const outgoing = S.contacts.filter((c) => c.status === 'pending' && !c.incoming);
     const results = h('div', { class: 'find-results', id: 'find-results' });
-    const input = h('input', { id: 'find-input', class: 'search', type: 'search', placeholder: 'Nhập Gmail hoặc @tên người dùng', 'aria-label': 'Tìm bạn', enterkeyhint: 'search', onkeydown: (e) => e.key === 'Enter' && find() });
+    const input = h('input', { id: 'find-input', class: 'search', type: 'search', placeholder: 'Gmail, số điện thoại hoặc @tên', 'aria-label': 'Tìm bạn', enterkeyhint: 'search', onkeydown: (e) => e.key === 'Enter' && find() });
     async function find() {
       const q = input.value.trim(); if (q.length < 3) return toast('Nhập ít nhất 3 ký tự');
       results.replaceChildren(h('div', { class: 'muted pad' }, 'Đang tìm…'));
@@ -115,7 +115,7 @@ export function startApp(api, root) {
             : rel?.status === 'pending' ? (rel.incoming ? h('button', { class: 'btn sm primary', onclick: () => respond(rel.id, true) }, 'Đồng ý') : h('span', { class: 'muted sm' }, 'Đã gửi lời mời'))
             : h('button', { class: 'btn sm primary', onclick: async (e) => { e.target.disabled = true; try { await api.requestContact(p.id); toast('Đã gửi lời mời kết bạn'); loadContacts(); } catch (er) { toast(er.message); e.target.disabled = false; } } }, 'Kết bạn');
           return h('div', { class: 'person' }, avatar(p, 44), h('div', { class: 'person-main' }, h('b', {}, p.display_name), h('span', { class: 'muted' }, '@' + p.username)), h('div', { class: 'person-act' }, iconBtn('chat', 'Nhắn tin', () => chatWith(p.id)), action));
-        }) : [h('div', { class: 'muted pad' }, 'Không tìm thấy người dùng. Hãy nhập đúng Gmail hoặc @tên người dùng.')]));
+        }) : [h('div', { class: 'muted pad' }, 'Không tìm thấy người dùng. Hãy nhập đúng Gmail, số điện thoại hoặc @tên người dùng.')]));
       } catch (e) { results.replaceChildren(h('div', { class: 'muted pad' }, e.message)); }
     }
     const section = (title, ...kids) => h('div', { class: 'section' }, h('h2', {}, title), ...kids);
@@ -128,8 +128,8 @@ export function startApp(api, root) {
         outgoing.length ? section('Đã gửi lời mời', ...outgoing.map((c) => h('div', { class: 'person' }, avatar(c.profile, 40), h('div', { class: 'person-main' }, h('b', {}, c.profile.display_name), h('span', { class: 'muted' }, '@' + c.profile.username)), h('span', { class: 'muted sm' }, 'Đang chờ')))) : null,
         section(`Bạn bè (${friends.length})`, ...(friends.length ? friends.map((c) => h('div', { class: 'person clickable', onclick: (e) => { if (!e.target.closest('.icon-btn')) chatWith(c.profile.id); } },
           avatar(c.profile, 44, S.online.has(c.profile.id)),
-          h('div', { class: 'person-main' }, h('b', {}, c.profile.display_name), h('span', { class: 'muted' }, S.online.has(c.profile.id) ? 'Đang hoạt động' : lastSeenText(c.profile.last_seen))),
-          h('div', { class: 'person-act' }, iconBtn('phone', 'Gọi thoại', () => callUser(c.profile, 'voice')), iconBtn('video', 'Gọi video', () => callUser(c.profile, 'video'))))) : [h('p', { class: 'muted pad' }, 'Tìm bạn bè bằng Gmail hoặc @tên người dùng ở ô phía trên.')]))));
+          h('div', { class: 'person-main' }, h('b', {}, c.profile.display_name), h('span', { class: 'muted' }, S.online.has(c.profile.id) ? 'Đang hoạt động' : lastSeenText(c.profile.last_seen)), c.phone ? h('a', { class: 'muted sm friend-phone', href: 'tel:' + c.phone, onclick: (e) => e.stopPropagation() }, fmtPhone(c.phone)) : null),
+          h('div', { class: 'person-act' }, iconBtn('phone', 'Gọi thoại', () => callUser(c.profile, 'voice')), iconBtn('video', 'Gọi video', () => callUser(c.profile, 'video'))))) : [h('p', { class: 'muted pad' }, 'Tìm bạn bè bằng Gmail, số điện thoại hoặc @tên người dùng ở ô phía trên.')]))));
   }
   async function respond(id, accept) { try { await api.respondContact(id, accept); toast(accept ? 'Đã trở thành bạn bè' : 'Đã từ chối lời mời'); loadContacts(); } catch (e) { toast(e.message); } }
   async function chatWith(uid) { try { const id = await api.getOrCreateDirect(uid); await loadConvs(); S.tab = 'chats'; renderList(); openConv(id); } catch (e) { toast(e.message); } }
@@ -144,13 +144,14 @@ export function startApp(api, root) {
       h('div', { class: 'scroll' },
         h('div', { class: 'me-card' },
           h('button', { class: 'me-ava', 'aria-label': 'Đổi ảnh đại diện', onclick: () => file.click() }, avatar(me, 96), h('span', { class: 'me-cam' }, ic('camera'))), file,
-          h('h2', {}, me.display_name), h('div', { class: 'muted' }, '@' + me.username), h('div', { class: 'muted sm' }, api.email)),
+          h('h2', {}, me.display_name), h('div', { class: 'muted' }, '@' + me.username), h('div', { class: 'muted sm', id: 'me-login' }, [api.email, fmtPhone(api.phone)].filter(Boolean).join(' · '))),
         h('div', { class: 'card' }, h('label', { class: 'lbl' }, 'Tên hiển thị'), h('div', { class: 'row' }, name, h('button', { class: 'btn primary', onclick: async () => { const v = name.value.trim(); if (!v) return; try { S.me = await api.updateProfile({ display_name: v }); toast('Đã lưu'); renderMe(); } catch (e) { toast(e.message); } } }, 'Lưu')),
-          h('p', { class: 'muted sm' }, 'Bạn bè tìm bạn bằng Gmail hoặc @', me.username, '.')),
+          h('p', { class: 'muted sm' }, 'Bạn bè tìm bạn bằng ', api.email ? 'Gmail, ' : '', api.phone ? 'số điện thoại, ' : '', 'hoặc @', me.username, '. Số điện thoại chỉ bạn bè đã kết bạn mới thấy.')),
         h('div', { class: 'card menu' },
           h('button', { class: 'menu-item', id: 'install-btn', hidden: !window.__pichatInstall, onclick: () => window.__pichatInstall?.() }, ic('install'), 'Cài PiChat lên máy'),
           'Notification' in window ? h('button', { class: 'menu-item', onclick: async () => { const r = await Notification.requestPermission(); toast(r === 'granted' ? 'Đã bật thông báo' : 'Thông báo chưa được cho phép'); } }, ic('info'), 'Bật thông báo trên thiết bị') : null,
           h('button', { class: 'menu-item', id: 'change-pw', onclick: openChangePassword }, ic('info'), 'Đổi / tạo mật khẩu'),
+          h('button', { class: 'menu-item', id: 'set-phone', onclick: openSetPhone }, ic('phone'), api.phone ? 'Đổi số điện thoại đăng nhập' : 'Thêm số điện thoại đăng nhập'),
           h('button', { class: 'menu-item danger', onclick: async () => { await api.signOut(); } }, ic('logout'), 'Đăng xuất')),
         h('p', { class: 'muted sm center' }, `PiChat · phiên bản ${__APP_VERSION__}`)));
   }
@@ -159,7 +160,7 @@ export function startApp(api, root) {
     const pw = passwordField({ autocomplete: 'new-password', name: 'new-password', placeholder: 'Mật khẩu mới (ít nhất 8 ký tự)' });
     const pw2 = passwordField({ autocomplete: 'new-password', name: 'confirm-password', placeholder: 'Nhập lại mật khẩu mới' });
     const err = h('div', { class: 'login-err', role: 'alert' });
-    modal('Đổi / tạo mật khẩu', h('form', { class: 'login-form', onsubmit: (e) => e.preventDefault() }, h('input', { type: 'email', name: 'email', autocomplete: 'username', value: api.email, hidden: true, readonly: true }), h('p', { class: 'muted sm' }, 'Dùng mật khẩu này để đăng nhập bằng Gmail ', h('b', {}, api.email), '.'), pw.el, pw2.el, err), (close) => [
+    modal('Đổi / tạo mật khẩu', h('form', { class: 'login-form', onsubmit: (e) => e.preventDefault() }, h('input', { type: 'text', name: 'username', autocomplete: 'username', value: api.email || api.phone, hidden: true, readonly: true }), h('p', { class: 'muted sm' }, 'Dùng mật khẩu này để đăng nhập bằng ', h('b', {}, [api.email, fmtPhone(api.phone)].filter(Boolean).join(' hoặc ')), '.'), pw.el, pw2.el, err), (close) => [
       h('button', { class: 'btn', onclick: close }, 'Huỷ'),
       h('button', { class: 'btn primary', onclick: async (e) => {
         err.textContent = '';
@@ -169,6 +170,20 @@ export function startApp(api, root) {
         try { await api.updatePassword(pw.input.value); toast('Đã lưu mật khẩu'); close(); } catch (x) { err.textContent = viError(x); e.target.disabled = false; }
       } }, 'Lưu mật khẩu')]);
     setTimeout(() => pw.input.focus(), 50);
+  }
+
+  function openSetPhone() {
+    const input = h('input', { class: 'input', type: 'tel', name: 'tel', autocomplete: 'tel', inputmode: 'tel', placeholder: '0912 345 678', value: fmtPhone(api.phone), 'aria-label': 'Số điện thoại' });
+    const err = h('div', { class: 'login-err', role: 'alert' });
+    modal(api.phone ? 'Đổi số điện thoại' : 'Thêm số điện thoại', h('div', { class: 'login-form' }, h('p', { class: 'muted sm' }, 'Sau khi thêm, bạn đăng nhập được bằng số này với mật khẩu hiện tại; bạn bè cũng tìm được bạn bằng số này. Chỉ bạn bè đã kết bạn mới thấy số của bạn.'), input, err), (close) => [
+      h('button', { class: 'btn', onclick: close }, 'Huỷ'),
+      h('button', { class: 'btn primary', onclick: async (e) => {
+        err.textContent = ''; const p = normalizeVnPhone(input.value);
+        if (!p) { err.textContent = 'Số điện thoại chưa đúng (VD: 0912 345 678 hoặc +84 912 345 678)'; return; }
+        e.target.disabled = true;
+        try { await api.setPhone(p); toast('Đã lưu số điện thoại'); close(); renderMe(); } catch (x) { err.textContent = viError(x, 'phone'); e.target.disabled = false; }
+      } }, 'Lưu')]);
+    setTimeout(() => input.focus(), 50);
   }
 
   // ───────────────────────── nhóm ─────────────────────────

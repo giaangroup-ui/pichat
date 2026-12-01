@@ -1,6 +1,6 @@
 # PiChat — nhắn tin & gọi thoại/video (PWA)
 
-App kiểu Zalo cho đội ngũ: đăng nhập Gmail + **mật khẩu** (đăng nhập 1 lần, nhớ phiên; quên mật khẩu → link email; Google nếu bật), danh bạ kết bạn, chat 1-1 & nhóm, ảnh/tệp/ghi âm,
+App kiểu Zalo cho đội ngũ: đăng nhập bằng **Gmail hoặc số điện thoại** + **mật khẩu** (đăng nhập 1 lần, nhớ phiên; quên mật khẩu → link email; Google nếu bật), danh bạ kết bạn, chat 1-1 & nhóm, ảnh/tệp/ghi âm,
 đã nhận/đã xem, đang soạn tin, trả lời, thu hồi, gọi thoại & video 1-1 (WebRTC), nhật ký cuộc gọi. Cài được lên điện thoại (PWA, tự cập nhật).
 
 ```
@@ -31,6 +31,12 @@ cd web && npm run build:qa && cd ../qa && npm install && npm run e2e   # cần g
 - **Đăng nhập (v0.3.0):** Gmail + mật khẩu là cách chính. Auth: *Confirm email* TẮT (`enable_confirmations=false` → đăng ký là vào luôn, không tốn email),
   mật khẩu tối thiểu 8 ký tự (kiểm ở máy chủ), không giới hạn thời gian/không hoạt động của phiên → đăng nhập một lần, phiên lưu trong localStorage và tự làm mới token.
   "Quên mật khẩu" gửi link đặt lại (mở link → màn đặt mật khẩu mới); "Đổi / tạo mật khẩu" trong tab Cá nhân. Kiểm tra: `PICHAT_ENV=... node qa/live-auth.mjs <URL>` (tự xoá user thử).
+- **Số điện thoại (v0.4.0, miễn phí, KHÔNG gửi SMS):** dùng phone auth gốc của Supabase — `auth.sms.enabled=true`, `auth.sms.enable_confirmations=false`
+  (không cần nhà cung cấp SMS; số chưa được xác minh bằng OTP). Ô "Gmail hoặc số điện thoại" nhận `0xxxxxxxxx`, `+84…`, `84…` (có cách/chấm/gạch),
+  chuẩn hoá về `+84XXXXXXXXX` (đầu số 3/5/7/8/9). Migration `004_phone.sql`: cột `profiles.phone` (duy nhất, đồng bộ từ `auth.users.phone`),
+  cột này bị ẩn với người dùng (chỉ đọc qua RPC `friend_phones()` — chính mình + bạn đã kết bạn); `find_users` tìm theo số chính xác (không theo một phần).
+  Người dùng Gmail có thể "Thêm số điện thoại đăng nhập" trong Cá nhân. Tài khoản chỉ có số điện thoại chưa đặt lại mật khẩu được (cần SMS hoặc Gmail;
+  Supabase hiện không cho tài khoản SĐT tự thêm email — lỗi `email_address_invalid`), quản trị có thể đặt lại mật khẩu trong Dashboard.
 - **Logo:** `python3 web/scripts/gen-icons.py <logo.png>` sinh favicon/apple-touch/PWA/maskable và cập nhật theme-color.
 
 ## Còn thiếu (cần chủ dự án)

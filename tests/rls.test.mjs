@@ -15,7 +15,7 @@ before(async () => {
 });
 
 test("profiles: tạo tự động khi đăng ký, username duy nhất, không lộ email", async () => {
-  const p = await rows(A, "select * from profiles where id = $1", [A]);
+  const p = await rows(A, "select id, username, display_name, avatar_url, last_seen, created_at from profiles where id = $1", [A]);
   assert.equal(p[0].username, "anh.giap");
   assert.equal(p[0].display_name, "Anh Giáp");
   assert.ok(!("email" in p[0]));
@@ -165,4 +165,37 @@ test("block: chặn thì không mở 1-1 và không gọi được", async () =>
   await rejects(as(db, D, "select get_or_create_direct($1)", [A]), /blocked/);
   await as(db, D, "delete from contacts where id=$1", [r.id]);
   assert.equal((await rows(A, "select status from contacts where id=$1", [r.id]))[0].status, "blocked", "người bị chặn không tự gỡ chặn");
+});
+
+test("phone: chuẩn hoá số VN, hồ sơ có phone, ẩn với người lạ, tìm theo số chính xác, bạn bè mới thấy số", async () => {
+  const n = (q) => rows(A, "select normalize_vn_phone($1) v", [q]).then((r) => r[0].v);
+  for (const q of ["0912 345 678", "+84 912.345.678", "84912345678", "091-234-5678"]) assert.equal(await n(q), "+84912345678", q);
+  for (const q of ["0212345678", "091234567", "+8491234567890", "abc", "1912345678"]) assert.equal(await n(q), null, q);
+  const P = await signup(db, null, { full_name: "Lan SĐT" }, "84912345678");
+  const Q = await signup(db, null, {}, "84387654321");
+  const [pp] = await rows(P, "select username, display_name from profiles where id=$1", [P]);
+  assert.equal(pp.display_name, "Lan SĐT"); assert.ok(!/912|345|678/.test(pp.username), "username không chứa số điện thoại");
+  assert.equal((await rows(Q, "select display_name from profiles where id=$1", [Q]))[0].display_name, "Người dùng");
+  await rejects(as(db, A, "select phone from profiles where id=$1", [P]), /permission denied/);
+  await rejects(as(db, A, "select * from profiles"), /permission denied/);
+  // tìm theo số chính xác (mọi cách viết), không theo một phần
+  assert.deepEqual((await rows(A, "select * from find_users('0912 345 678')")).map((r) => r.id), [P]);
+  assert.deepEqual((await rows(A, "select * from find_users('+84912345678')")).map((r) => r.id), [P]);
+  assert.ok(!("phone" in (await rows(A, "select * from find_users('0912345678')"))[0]));
+  assert.equal((await rows(A, "select * from find_users('0912345')")).length, 0, "không tìm theo một phần số");
+  assert.equal((await rows(A, "select * from find_users('912345678')")).length, 0);
+  // số chỉ lộ cho chính mình và bạn đã đồng ý
+  assert.deepEqual(await rows(P, "select * from friend_phones()"), [{ id: P, phone: "+84912345678" }]);
+  assert.equal((await rows(A, "select * from friend_phones() where id=$1", [P])).length, 0, "người lạ không thấy số");
+  const [req] = await rows(A, "insert into contacts(requester_id, addressee_id) values ($1,$2) returning id", [A, P]);
+  assert.equal((await rows(A, "select * from friend_phones() where id=$1", [P])).length, 0, "lời mời chưa đồng ý vẫn ẩn");
+  await as(db, P, "update contacts set status='accepted' where id=$1", [req.id]);
+  assert.equal((await rows(A, "select phone from friend_phones() where id=$1", [P]))[0].phone, "+84912345678");
+  assert.equal((await rows(D, "select * from friend_phones() where id=$1", [P])).length, 0);
+  await rejects(as(db, null, "select * from friend_phones()"), DENY);
+  await rejects(as(db, P, "update profiles set phone='+84999999999' where id=$1", [P]), /permission denied/);
+  // đổi số trong auth → đồng bộ hồ sơ; trùng số bị chặn
+  await db.query("update auth.users set phone='84398887777' where id=$1", [Q]);
+  assert.equal((await db.query("select phone from profiles where id=$1", [Q])).rows[0].phone, "+84398887777");
+  await rejects(signup(db, null, {}, "+84912345678"), /duplicate|unique/i);
 });
