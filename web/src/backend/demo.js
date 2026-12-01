@@ -138,6 +138,7 @@ export async function createDemoBackend() {
       uid = u.id; sessionStorage.setItem('pichat-demo-uid', uid); announce(); ev.emit('auth', { id: uid });
     },
     async signInAs(key) { uid = U[key].id; sessionStorage.setItem('pichat-demo-uid', uid); announce(); ev.emit('auth', { id: uid }); },
+    async providers() { return { google: true }; },
     async signInGoogle() { fail('Demo: đăng nhập Google chỉ hoạt động trên bản thật.'); },
     async signOut() { bc.postMessage({ kind: 'presence', uid, leave: true }); uid = null; sessionStorage.removeItem('pichat-demo-uid'); ev.emit('auth', null); },
 

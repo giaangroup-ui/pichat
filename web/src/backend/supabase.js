@@ -13,7 +13,7 @@ export function iceServers() {
 
 export async function createSupabaseBackend() {
   if (!URL_ || !KEY) throw new Error('Thiếu cấu hình máy chủ (VITE_SUPABASE_URL / VITE_SUPABASE_ANON_KEY).');
-  const sb = createClient(URL_, KEY, { auth: { persistSession: true, autoRefreshToken: true, detectSessionInUrl: true, flowType: 'pkce' } });
+  const sb = createClient(URL_, KEY, { auth: { persistSession: true, autoRefreshToken: true, detectSessionInUrl: true, flowType: 'implicit' } });
   const ev = emitter();
   let user = null;
   let dbChan = null, onlineChan = null, seenTimer = null;
@@ -66,6 +66,10 @@ export async function createSupabaseBackend() {
     get email() { return user?.email || ''; },
     async sendOtp(email) { ok(await sb.auth.signInWithOtp({ email, options: { shouldCreateUser: true, emailRedirectTo: location.origin + location.pathname } })); },
     async verifyOtp(email, token) { ok(await sb.auth.verifyOtp({ email, token, type: 'email' })); },
+    // Google chỉ hiện khi đã bật provider trên Supabase
+    async providers() {
+      try { const r = await fetch(`${URL_}/auth/v1/settings`, { headers: { apikey: KEY } }); const j = await r.json(); return { google: !!j.external?.google }; } catch { return { google: false }; }
+    },
     async signInGoogle() { ok(await sb.auth.signInWithOAuth({ provider: 'google', options: { redirectTo: location.origin + location.pathname } })); },
     async signOut() { await sb.auth.signOut(); },
 
