@@ -1,6 +1,6 @@
 # PiChat — nhắn tin & gọi thoại/video (PWA)
 
-App kiểu Zalo cho đội ngũ: đăng nhập Gmail (OTP + Google), danh bạ kết bạn, chat 1-1 & nhóm, ảnh/tệp/ghi âm,
+App kiểu Zalo cho đội ngũ: đăng nhập Gmail + **mật khẩu** (đăng nhập 1 lần, nhớ phiên; quên mật khẩu → link email; Google nếu bật), danh bạ kết bạn, chat 1-1 & nhóm, ảnh/tệp/ghi âm,
 đã nhận/đã xem, đang soạn tin, trả lời, thu hồi, gọi thoại & video 1-1 (WebRTC), nhật ký cuộc gọi. Cài được lên điện thoại (PWA, tự cập nhật).
 
 ```
@@ -14,7 +14,7 @@ qa/         E2E Chrome 2 người dùng (npm run e2e) → qa-shots/
 ```bash
 cd web && npm install && npm run dev:qa     # http://localhost:5180 — chế độ kiểm thử, mở 2 tab: ?as=a và ?as=b
 ```
-Demo dùng localStorage + BroadcastChannel giữa các tab; mã OTP demo `123456`. Bản `npm run build` **không** chứa mã demo (kiểm tra tự động `check:prod`).
+Demo dùng localStorage + BroadcastChannel giữa các tab; mật khẩu demo `pichat123` (mã OTP demo `123456`). Bản `npm run build` **không** chứa mã demo (kiểm tra tự động `check:prod`).
 
 ## Kiểm thử
 ```bash
@@ -28,10 +28,13 @@ cd web && npm run build:qa && cd ../qa && npm install && npm run e2e   # cần g
   `supabase db query --remote=fkccxzworbmxonqtqnnl -f supabase/migrations/<file>.sql`; cấu hình Auth trong `supabase/config.jsonc` (`supabase config push`).
 - **Secrets GitHub Actions:** `VITE_SUPABASE_URL`, `VITE_SUPABASE_ANON_KEY` (publishable key — KHÔNG bao giờ dùng service_role ở frontend). `VITE_TURN_*` để trống → chỉ có STUN.
 - **Kiểm tra máy chủ thật:** `PICHAT_ENV=<file env có SUPABASE_SERVICE_ROLE_KEY> node qa/live-smoke.mjs` (API) và `node qa/live-ui.mjs` (giao diện thật, 2 user tạm) — tự xoá user tạm.
+- **Đăng nhập (v0.3.0):** Gmail + mật khẩu là cách chính. Auth: *Confirm email* TẮT (`enable_confirmations=false` → đăng ký là vào luôn, không tốn email),
+  mật khẩu tối thiểu 8 ký tự (kiểm ở máy chủ), không giới hạn thời gian/không hoạt động của phiên → đăng nhập một lần, phiên lưu trong localStorage và tự làm mới token.
+  "Quên mật khẩu" gửi link đặt lại (mở link → màn đặt mật khẩu mới); "Đổi / tạo mật khẩu" trong tab Cá nhân. Kiểm tra: `PICHAT_ENV=... node qa/live-auth.mjs <URL>` (tự xoá user thử).
 - **Logo:** `python3 web/scripts/gen-icons.py <logo.png>` sinh favicon/apple-touch/PWA/maskable và cập nhật theme-color.
 
 ## Còn thiếu (cần chủ dự án)
-1. **SMTP riêng** (Gmail App Password hoặc Resend): SMTP mặc định của Supabase chỉ gửi ~2 email/giờ cho cả dự án và gói Free
+1. **SMTP riêng** (Gmail App Password hoặc Resend): SMTP mặc định của Supabase chỉ gửi ~2 email/giờ cho cả dự án (chỉ còn dùng cho quên mật khẩu/link đăng nhập) và gói Free
    không cho sửa mẫu email → email đăng nhập hiện là mẫu tiếng Anh có **liên kết** "Log In" (bấm là vào app). Có SMTP rồi thì bỏ comment khối
    `template` trong `supabase/config.jsonc` (mẫu tiếng Việt có mã 6 số ở `supabase/templates/`) và `supabase config push`.
 2. **TURN** (Metered/Cloudflare): thêm secrets `VITE_TURN_URLS`, `VITE_TURN_USERNAME`, `VITE_TURN_CREDENTIAL` rồi chạy lại workflow. Thiếu TURN, gọi giữa hai mạng 4G khác nhau có thể không kết nối.

@@ -2,6 +2,8 @@ import { $, h, esc, avatar, groupAvatar, hhmm, dayLabel, dayKey, shortTime, last
 import { ic, I } from './icons.js';
 import { beep } from './sound.js';
 import { createCallManager } from './call.js';
+import { passwordField } from './pwfield.js';
+import { viError } from './util.js';
 
 const EMOJIS = '😀 😁 😂 🤣 😊 😍 😘 😎 🤔 😅 😢 😭 😡 😱 🥰 😴 🤗 🙏 👍 👎 👏 💪 🙌 👌 ✌️ 🤝 ❤️ 💔 🔥 ⭐ 🎉 🎂 🌹 ☕ 🍜 🏠 🏗️ 📐 📎 ✅ ❌ ⏰ 📞'.split(' ');
 
@@ -148,8 +150,25 @@ export function startApp(api, root) {
         h('div', { class: 'card menu' },
           h('button', { class: 'menu-item', id: 'install-btn', hidden: !window.__pichatInstall, onclick: () => window.__pichatInstall?.() }, ic('install'), 'Cài PiChat lên máy'),
           'Notification' in window ? h('button', { class: 'menu-item', onclick: async () => { const r = await Notification.requestPermission(); toast(r === 'granted' ? 'Đã bật thông báo' : 'Thông báo chưa được cho phép'); } }, ic('info'), 'Bật thông báo trên thiết bị') : null,
+          h('button', { class: 'menu-item', id: 'change-pw', onclick: openChangePassword }, ic('info'), 'Đổi / tạo mật khẩu'),
           h('button', { class: 'menu-item danger', onclick: async () => { await api.signOut(); } }, ic('logout'), 'Đăng xuất')),
         h('p', { class: 'muted sm center' }, `PiChat · phiên bản ${__APP_VERSION__}`)));
+  }
+
+  function openChangePassword() {
+    const pw = passwordField({ autocomplete: 'new-password', name: 'new-password', placeholder: 'Mật khẩu mới (ít nhất 8 ký tự)' });
+    const pw2 = passwordField({ autocomplete: 'new-password', name: 'confirm-password', placeholder: 'Nhập lại mật khẩu mới' });
+    const err = h('div', { class: 'login-err', role: 'alert' });
+    modal('Đổi / tạo mật khẩu', h('form', { class: 'login-form', onsubmit: (e) => e.preventDefault() }, h('input', { type: 'email', name: 'email', autocomplete: 'username', value: api.email, hidden: true, readonly: true }), h('p', { class: 'muted sm' }, 'Dùng mật khẩu này để đăng nhập bằng Gmail ', h('b', {}, api.email), '.'), pw.el, pw2.el, err), (close) => [
+      h('button', { class: 'btn', onclick: close }, 'Huỷ'),
+      h('button', { class: 'btn primary', onclick: async (e) => {
+        err.textContent = '';
+        if (pw.input.value.length < 8) { err.textContent = 'Mật khẩu cần ít nhất 8 ký tự'; return; }
+        if (pw.input.value !== pw2.input.value) { err.textContent = 'Hai mật khẩu chưa khớp'; return; }
+        e.target.disabled = true;
+        try { await api.updatePassword(pw.input.value); toast('Đã lưu mật khẩu'); close(); } catch (x) { err.textContent = viError(x); e.target.disabled = false; }
+      } }, 'Lưu mật khẩu')]);
+    setTimeout(() => pw.input.focus(), 50);
   }
 
   // ───────────────────────── nhóm ─────────────────────────

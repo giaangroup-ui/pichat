@@ -13,7 +13,10 @@ export function iceServers() {
 
 export async function createSupabaseBackend() {
   if (!URL_ || !KEY) throw new Error('Thiếu cấu hình máy chủ (VITE_SUPABASE_URL / VITE_SUPABASE_ANON_KEY).');
-  const sb = createClient(URL_, KEY, { auth: { persistSession: true, autoRefreshToken: true, detectSessionInUrl: true, flowType: 'implicit' } });
+  // Quay lại từ link đặt lại mật khẩu: #...type=recovery (phải đọc trước khi supabase-js xoá hash)
+  const recoveryLink = /type=recovery/.test(location.hash);
+  // Phiên đăng nhập lưu bền trong localStorage, tự làm mới token → đăng nhập 1 lần, tới khi bấm Đăng xuất
+  const sb = createClient(URL_, KEY, { auth: { persistSession: true, autoRefreshToken: true, detectSessionInUrl: true, flowType: 'implicit', storage: window.localStorage } });
   const ev = emitter();
   let user = null;
   let dbChan = null, onlineChan = null, seenTimer = null;
@@ -59,9 +62,11 @@ export async function createSupabaseBackend() {
           if (user) startRealtime();
           ev.emit('auth', user);
         } else if (event === 'TOKEN_REFRESHED') sb.realtime.setAuth();
+        if (event === 'PASSWORD_RECOVERY') { api.recovery = true; ev.emit('recovery'); }
       });
       return user;
     },
+    recovery: recoveryLink,
     get uid() { return user?.id || null; },
     get email() { return user?.email || ''; },
     async sendOtp(email) { ok(await sb.auth.signInWithOtp({ email, options: { shouldCreateUser: true, emailRedirectTo: location.origin + location.pathname } })); },
@@ -71,6 +76,13 @@ export async function createSupabaseBackend() {
       try { const r = await fetch(`${URL_}/auth/v1/settings`, { headers: { apikey: KEY } }); const j = await r.json(); return { google: !!j.external?.google }; } catch { return { google: false }; }
     },
     async signInGoogle() { ok(await sb.auth.signInWithOAuth({ provider: 'google', options: { redirectTo: location.origin + location.pathname } })); },
+    async signUpPassword(email, password, name) {
+      const d = ok(await sb.auth.signUp({ email, password, options: { data: { full_name: name }, emailRedirectTo: location.origin + location.pathname } }));
+      if (!d.session) throw new Error('confirm_required');
+    },
+    async signInPassword(email, password) { ok(await sb.auth.signInWithPassword({ email, password })); },
+    async sendReset(email) { ok(await sb.auth.resetPasswordForEmail(email, { redirectTo: location.origin + location.pathname })); },
+    async updatePassword(password) { ok(await sb.auth.updateUser({ password })); api.recovery = false; },
     async signOut() { await sb.auth.signOut(); },
 
     async me() { return ok(await sb.from('profiles').select('*').eq('id', user.id).single()); },

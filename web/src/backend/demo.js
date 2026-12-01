@@ -139,6 +139,15 @@ export async function createDemoBackend() {
     },
     async signInAs(key) { uid = U[key].id; sessionStorage.setItem('pichat-demo-uid', uid); announce(); ev.emit('auth', { id: uid }); },
     async providers() { return { google: true }; },
+    recovery: false,
+    async signUpPassword() { fail('Demo: dùng tài khoản mẫu (mật khẩu pichat123).'); },
+    async signInPassword(email, password) {
+      const u = Object.values(U).find((x) => x.email === email.trim().toLowerCase());
+      if (!u || password !== 'pichat123') fail('Invalid login credentials');
+      uid = u.id; sessionStorage.setItem('pichat-demo-uid', uid); announce(); ev.emit('auth', { id: uid });
+    },
+    async sendReset() { return delay(); },
+    async updatePassword() { return delay(); },
     async signInGoogle() { fail('Demo: đăng nhập Google chỉ hoạt động trên bản thật.'); },
     async signOut() { bc.postMessage({ kind: 'presence', uid, leave: true }); uid = null; sessionStorage.removeItem('pichat-demo-uid'); ev.emit('auth', null); },
 

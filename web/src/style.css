@@ -236,3 +236,14 @@ body.in-thread .shell { grid-template-rows: 1fr; }
 .list-head h1 { display: flex; align-items: center; gap: 10px; }
 .brand-mini { width: 30px; height: 30px; border-radius: 8px; }
 @media (min-width: 900px) { .brand-mini { display: none; } }
+
+.auth-tabs { display: grid; grid-template-columns: 1fr 1fr; background: var(--bg2); border-radius: 12px; padding: 4px; margin-bottom: 18px; }
+.auth-tabs button { height: 40px; border-radius: 9px; font-weight: 600; color: var(--muted); }
+.auth-tabs button.on { background: #fff; color: var(--blue); box-shadow: 0 1px 4px #0b1f441a; }
+.auth-title { margin: 0 0 4px; font-size: 18px; }
+.pw-wrap { position: relative; } .pw-wrap .input { padding-right: 48px; }
+.pw-eye { position: absolute; right: 6px; top: 50%; transform: translateY(-50%); width: 38px; height: 38px; border-radius: 50%; display: grid; place-items: center; color: var(--muted); font-size: 20px; }
+.pw-eye:hover { background: var(--bg2); }
+.center-link { align-self: center; margin-top: 4px; }
+.login-form .muted.center { margin-top: 2px; }
+.login-card .login-form > .lbl + .input, .login-card .login-form > .lbl + .pw-wrap { margin-top: -6px; }

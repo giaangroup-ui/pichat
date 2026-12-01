@@ -103,12 +103,21 @@ try {
     await A.evaluate(() => document.fonts.ready); await sleep(300);
     await shot(A, '01-login.png');
   });
-  await step('mobile: đăng nhập OTP Gmail (A = Anh Giáp)', async () => {
-    await A.type('input[type=email]', 'anh.giap@gmail.com');
-    await A.click('.login-form button[type=submit]');
-    await A.waitForSelector('input.otp');
-    await A.type('input.otp', '123456');
-    await A.click('.login-form button[type=submit]');
+  await step('mobile: đăng ký có tab, ô mật khẩu ẩn/hiện; sai mật khẩu báo tiếng Việt; đăng nhập mật khẩu (A)', async () => {
+    await A.evaluate(() => [...document.querySelectorAll('.auth-tabs button')].find((b) => b.textContent === 'Đăng ký').click());
+    await A.waitForSelector('#signup-form input[autocomplete="new-password"]');
+    assert((await A.$$('#signup-form .pw-eye')).length === 2, 'thiếu nút ẩn/hiện mật khẩu');
+    await A.evaluate(() => [...document.querySelectorAll('.auth-tabs button')].find((b) => b.textContent === 'Đăng nhập').click());
+    await A.waitForSelector('#login-form input[autocomplete="current-password"]');
+    await A.type('#login-form input[type=email]', 'anh.giap@gmail.com');
+    await A.type('#login-form input[name=password]', 'sai-mat-khau');
+    await A.click('.pw-eye');
+    assert(await A.$eval('#login-form input[name=password]', (i) => i.type === 'text'), 'nút hiện mật khẩu không hoạt động');
+    await A.click('#login-form button[type=submit]');
+    await waitText(A, '.login-err', 'Sai Gmail hoặc mật khẩu');
+    await A.$eval('#login-form input[name=password]', (i) => (i.value = ''));
+    await A.type('#login-form input[name=password]', 'pichat123');
+    await A.click('#login-form button[type=submit]');
     await A.waitForSelector('.conv-item', { timeout: 8000 });
   });
   const B = await newPage('B-mobile', MOB);

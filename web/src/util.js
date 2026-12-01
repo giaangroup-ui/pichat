@@ -66,3 +66,26 @@ export function toast(text, { onClick, icon } = {}) {
 export function linkify(text) {
   return esc(text).replace(/(https?:\/\/[^\s<]+)/g, '<a href="$1" target="_blank" rel="noopener noreferrer">$1</a>').replace(/\n/g, '<br>');
 }
+
+/** Dịch lỗi Supabase Auth sang tiếng Việt */
+export function viError(e) {
+  const m = String(e?.message || e || '');
+  const map = [
+    [/rate limit|too many requests|over_email_send_rate_limit/i, 'Hệ thống đã gửi quá nhiều email trong giờ này, vui lòng đăng nhập bằng mật khẩu hoặc thử lại sau.'],
+    [/for security purposes, you can only request this after (\d+) seconds?/i, (x) => `Vui lòng đợi ${x[1]} giây rồi thử lại.`],
+    [/invalid login credentials/i, 'Sai Gmail hoặc mật khẩu.'],
+    [/user already registered|already been registered|email_exists|user_already_exists/i, 'Gmail này đã có tài khoản — hãy đăng nhập (hoặc dùng «Quên mật khẩu»).'],
+    [/password should be at least|weak password|weak_password|password is too short/i, 'Mật khẩu quá yếu: cần ít nhất 8 ký tự.'],
+    [/same.?password|should be different from the old/i, 'Mật khẩu mới phải khác mật khẩu cũ.'],
+    [/email not confirmed/i, 'Gmail chưa được xác nhận. Hãy dùng «đăng nhập bằng link email».'],
+    [/confirm_required/, 'Đã tạo tài khoản. Hãy mở Gmail và bấm link xác nhận rồi đăng nhập.'],
+    [/unable to validate email|invalid email|email address .* is invalid|validation_failed/i, 'Địa chỉ Gmail không hợp lệ.'],
+    [/signups? not allowed|signup is disabled/i, 'Hiện chưa mở đăng ký tài khoản mới.'],
+    [/token has expired|otp.*expired|invalid.*otp|token.*invalid/i, 'Mã hoặc link đã hết hạn / không đúng. Vui lòng yêu cầu lại.'],
+    [/auth session missing|session.*not found|jwt expired/i, 'Phiên đăng nhập đã hết, vui lòng đăng nhập lại.'],
+    [/failed to fetch|networkerror|load failed/i, 'Không kết nối được máy chủ. Kiểm tra mạng rồi thử lại.'],
+    [/provider is not enabled|unsupported provider/i, 'Cách đăng nhập này chưa được bật.'],
+  ];
+  for (const [re, vi] of map) { const x = re.exec(m); if (x) return typeof vi === 'function' ? vi(x) : vi; }
+  return m || 'Đã có lỗi, vui lòng thử lại.';
+}
