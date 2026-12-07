@@ -730,7 +730,7 @@ export function startApp(api, root) {
     const c = convById(S.active);
     if (c?.type !== 'group') { T.mention.hidden = true; return; }
     const pos = T.input.selectionStart; const before = T.input.value.slice(0, pos);
-    const m = /(^|\s)@([^\s@]{0,30})$/.exec(before);
+    const m = /(^|\s)@([^\s@]{0,30}(?: [^\s@]{0,20}){0,2})$/.exec(before);
     if (!m) { T.mention.hidden = true; return; }
     const q = fold(m[2]);
     mItems = [{ id: 'all', display_name: 'All', all: true }, ...others(c)].filter((p) => !q || fold(p.display_name).includes(q) || (p.all && 'tat ca'.includes(q)));
