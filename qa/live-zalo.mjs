@@ -108,7 +108,7 @@ try {
     await A.waitForSelector('.fwd-picker label');
     await A.evaluate(() => [...document.querySelectorAll('.fwd-picker label')].find((l) => l.textContent.includes('Kiểm Thử Bình')).querySelector('input').click());
     await A.click('#fwd-send');
-    await waitText(B, '.conv-name', 'Kiểm Thử An');
+    await waitText(B, '.conv-prev', 'duyệt bản vẽ');
     await clickConv(B, 'Kiểm Thử An');
     await waitText(B, '.msg.theirs', 'duyệt bản vẽ');
     await clickConv(B, GROUP);
@@ -125,6 +125,40 @@ try {
     await clickConv(A, GROUP); await sleep(800);
     await A.evaluate(() => document.querySelectorAll('.toast').forEach((t) => t.remove()));
     await A.screenshot({ path: SHOTS + 'live-zalo-desktop-dark.png' });
+  });
+  await step('bình chọn: B bầu → A thấy realtime; C (API) không bầu được 2 phương án; khoá bình chọn', async () => {
+    await clickConv(A, GROUP); await clickConv(B, GROUP); await A.waitForSelector('.composer-input'); await sleep(500);
+    const more = async (label) => { await A.click('.tool-more'); await clickItem(A, label); };
+    await more('Tạo bình chọn');
+    await A.waitForSelector('#poll-q'); await A.type('#poll-q', 'Chốt lịch họp?');
+    const ins = await A.$$('.poll-opt'); await ins[0].type('Sáng thứ 3'); await ins[1].type('Chiều thứ 5');
+    await A.click('#poll-create');
+    await B.waitForSelector('.poll-card .poll-opt-btn[data-opt="1"]', { timeout: 20000 });
+    await B.click('.poll-card .poll-opt-btn[data-opt="1"]');
+    await wf(A, () => document.querySelector('.poll-card .poll-opt-btn[data-opt="1"] .po-n')?.textContent === '1');
+    const { data: pm } = await clients.c.from('messages').select('id').eq('type', 'poll').eq('conversation_id', g.data).single();
+    const bad = await clients.c.rpc('vote_poll', { msg: pm.id, opts: [0, 1] }); if (!bad.error) throw new Error('bầu 2 phương án ở bình chọn 1 lựa chọn');
+    const okv = await clients.c.rpc('vote_poll', { msg: pm.id, opts: [0] }); if (okv.error) throw okv.error;
+    await wf(A, () => document.querySelector('.poll-card .poll-opt-btn[data-opt="0"] .po-n')?.textContent === '1');
+    await openMenu(A, '.msg.mine', 'Chốt lịch họp'); await clickItem(A, 'Khoá bình chọn');
+    await wf(B, () => document.querySelector('.poll-card.closed .poll-opt-btn:disabled'));
+  });
+  await step('nhắc hẹn + ghi chú tự ghim (thành viên khác thấy)', async () => {
+    const more = async (label) => { await A.click('.tool-more'); await clickItem(A, label); };
+    await more('Tạo nhắc hẹn'); await A.waitForSelector('#rem-title'); await A.type('#rem-title', 'Nộp hồ sơ xin phép');
+    await A.click('#rem-create'); await B.waitForSelector('.rem-card .rem-ics', { timeout: 20000 });
+    await more('Tạo ghi chú'); await A.waitForSelector('#note-body'); await A.type('#note-body', 'Địa chỉ công trình: 12 Nguyễn Văn Linh, Q7');
+    await A.click('#note-create'); await B.waitForSelector('.note-card', { timeout: 20000 });
+    await wf(B, () => { const b = document.querySelector('.pin-banner'); return b && !b.hidden && b.textContent.includes('Ghi chú'); });
+    await sleep(600); await A.evaluate(() => document.querySelectorAll('.toast').forEach((t) => t.remove()));
+    await A.screenshot({ path: SHOTS + 'live-zalo-tools.png' });
+  });
+  await step('Danh bạ desktop ở khung chính', async () => {
+    await A.click('.rail .tab[data-tab="contacts"]');
+    await waitText(A, '.contacts-main .section h2', 'Bạn bè (2)');
+    await A.evaluate(() => document.querySelectorAll('.toast').forEach((t) => t.remove()));
+    await A.screenshot({ path: SHOTS + 'live-zalo-contacts.png' });
+    await A.click('.rail .tab[data-tab="chats"]'); await wf(A, () => !document.querySelector('.contacts-main'));
   });
   await step('ẩn trò chuyện bằng mã PIN → tìm đúng tên → nhập PIN mới mở; sai PIN bị từ chối', async () => {
     await convMenu(A, 'Kiểm Thử Bình'); await clickItem(A, 'Ẩn trò chuyện');

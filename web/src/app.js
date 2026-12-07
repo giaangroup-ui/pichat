@@ -574,7 +574,8 @@ export function startApp(api, root) {
   // ───────────────────────── hội thoại ─────────────────────────
   function openConv(id) { if (location.hash !== '#/c/' + id) location.hash = '/c/' + id; else showConv(id); }
   async function showConv(id) {
-    const c = convById(id);
+    let c = convById(id);
+    if (!c) { try { await loadConvs(); } catch { /* bỏ qua */ } c = convById(id); }
     if (!c) { S.active = null; renderEmptyThread(); return; }
     if (c.hidden && !S.unlocked.has(id)) { location.hash = ''; return openHidden(c); }
     if (S.active === id && T.list && threadEl.contains(T.list)) { document.body.classList.add('in-thread'); return; }
