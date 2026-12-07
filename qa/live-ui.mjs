@@ -11,9 +11,9 @@ const ref = new URL(env.VITE_SUPABASE_URL).hostname.split('.')[0];
 const tag = Date.now().toString(36); const users = {}; let pass = 0, fail = 0;
 const ok = (n, c, x = '') => { c ? pass++ : fail++; console.log(c ? '✔' : '✖', n, c ? '' : x); };
 const b = await puppeteer.launch({ executablePath: '/usr/bin/google-chrome', headless: 'new', args: ['--no-sandbox', '--use-fake-ui-for-media-stream', '--use-fake-device-for-media-stream'] });
-const errs = [];
+const errs = []; let pagesG = {};
 try {
-  const pages = {};
+  const pages = {}; pagesG = pages;
   for (const [k, name] of [['a', 'Kiểm Thử A'], ['b', 'Kiểm Thử B']]) {
     const email = `pichat-ui-${tag}-${k}@example.com`, password = crypto.randomUUID() + 'Aa1!';
     const { data, error } = await admin.auth.admin.createUser({ email, password, email_confirm: true, user_metadata: { full_name: name } });
@@ -26,7 +26,7 @@ try {
     await p.goto(SITE, { waitUntil: 'networkidle0' });
     await p.evaluate((key, val) => localStorage.setItem(key, val), `sb-${ref}-auth-token`, JSON.stringify(s.data.session));
     await p.reload({ waitUntil: 'networkidle0' });
-    await p.waitForSelector('.list-head', { timeout: 15000 });
+    await p.waitForSelector('.list-top', { timeout: 15000 });
     pages[k] = p;
   }
   ok('2 người dùng vào app thật (danh sách hội thoại hiện)', true);
@@ -38,6 +38,8 @@ try {
   await A.waitForFunction(() => [...document.querySelectorAll('.find-results .btn')].some((x) => x.textContent === 'Kết bạn'), { polling: 200, timeout: 10000 });
   await A.evaluate(() => [...document.querySelectorAll('.find-results .btn')].find((x) => x.textContent === 'Kết bạn').click());
   await B.click('.bottom-tabs .tab[data-tab="contacts"]');
+  await B.waitForSelector('.cnav[data-cview="requests"]'); await new Promise((r) => setTimeout(r, 1500));
+  await B.click('.cnav[data-cview="requests"]');
   await B.waitForFunction(() => [...document.querySelectorAll('.section .btn')].some((x) => x.textContent === 'Đồng ý'), { polling: 200, timeout: 15000 });
   ok('B nhận lời mời kết bạn realtime', true);
   await B.evaluate(() => [...document.querySelectorAll('.section .btn')].find((x) => x.textContent === 'Đồng ý').click());
@@ -71,7 +73,7 @@ try {
   await B.click('.incoming .call-btn.end');
   await A.waitForFunction(() => [...document.querySelectorAll('.msg[data-type="call_log"]')].some((x) => x.textContent.includes('Người nhận bận')), { polling: 200, timeout: 15000 });
   ok('Từ chối cuộc gọi → nhật ký "Người nhận bận"', true);
-} catch (e) { fail++; console.log('✖ LỖI', e.message); }
+} catch (e) { fail++; console.log('✖ LỖI', e.message); try { for (const k of Object.keys(pagesG)) console.log(k, await pagesG[k].evaluate(() => JSON.stringify({ st: document.querySelector('.msg-status')?.textContent, vis: document.visibilityState, hash: location.hash }))); } catch {} }
 finally {
   ok('0 lỗi console/page', errs.length === 0, errs.slice(0, 5).join('\n'));
   await b.close();

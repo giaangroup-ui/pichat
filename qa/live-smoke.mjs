@@ -31,7 +31,7 @@ try {
   }
   const { A, B, C } = { A: clients.a, B: clients.b, C: clients.c };
   ok('3 user tạm đăng nhập được', true);
-  const pa = await A.from('profiles').select('*').eq('id', users.a.id).single();
+  const pa = await A.from('profiles').select('id, username, display_name').eq('id', users.a.id).single();
   ok('trigger tạo profile tự động', pa.data?.display_name === 'Smoke A' && /^pichatsmoke/.test(pa.data?.username), JSON.stringify(pa.error));
   { const r = await createClient(URL_, ANON).from('profiles').select('id'); ok('anon không đọc được profiles', !!r.error || r.data?.length === 0); }
 
