@@ -21,7 +21,7 @@ const results = [];
 async function step(name, fn) {
   const t = Date.now();
   try { await fn(); passed++; results.push(`✔ ${name} (${Date.now() - t}ms)`); console.log(`✔ ${name}`); }
-  catch (e) { failed++;
+  catch (e) { failed++; console.log(String(e.stack).split("\n").filter((l) => l.includes("e2e.mjs")).slice(0, 3).join(" | ")); for (const [n, pg] of Object.entries(globalThis.__pages || {})) { try { await pg.screenshot({ path: "/tmp/pz/fail-" + n + ".png" }); } catch {} }
     for (const [n, pg] of Object.entries(globalThis.__pages || {})) { try { console.log(n, await pg.evaluate(() => JSON.stringify({ hash: location.hash, status: document.querySelector('.msg-status')?.textContent, typing: document.querySelector('.typing-line')?.textContent, last: [...document.querySelectorAll('.msg')].slice(-3).map((m) => m.textContent), vis: document.visibilityState, call: window.__pichatCall, ov: document.getElementById('call-overlay')?.dataset.state }))); } catch {} } results.push(`✖ ${name}: ${e.message}`); console.log(`✖ ${name}: ${e.message}`); throw e; }
 }
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
@@ -53,13 +53,17 @@ async function newPage(label, vp) {
   p.on('console', (m) => { if (m.type() === 'error') errors.push(`[${label}] console: ${m.text()}`); });
   p.on('pageerror', (e) => errors.push(`[${label}] pageerror: ${e.message}`));
   p.on('requestfailed', (r) => { const u = r.url(); if (!u.includes('fonts.g') && !u.startsWith('data:')) errors.push(`[${label}] requestfailed: ${u} ${r.failure()?.errorText}`); });
+  p.on('dialog', (d) => d.accept());
   (globalThis.__pages ||= {})[label] = p;
   return p;
 }
-const shot = (p, name) => p.screenshot({ path: path.join(SHOTS, name) });
+const shot = async (p, name, keepToasts = false) => { if (!keepToasts) await p.evaluate(() => document.querySelectorAll('.toast').forEach((t) => t.remove())); return p.screenshot({ path: path.join(SHOTS, name) }); };
 const text = (p, sel) => p.$eval(sel, (e) => e.textContent).catch(() => '');
 const waitText = (p, sel, needle, timeout = 8000) => p.waitForFunction((s, n) => [...document.querySelectorAll(s)].some((e) => e.textContent.includes(n)), { timeout }, sel, needle);
 const clickConv = (p, name) => p.evaluate((n) => { const b = [...document.querySelectorAll('.conv-item')].find((x) => x.querySelector('.conv-name').textContent === n); b.click(); }, name);
+const openMenu = (p, sel, needle) => p.evaluate((s, n) => { const el = [...document.querySelectorAll(s)].reverse().find((m) => m.textContent.includes(n)); const t = el.querySelector('.bubble') || el; const r = t.getBoundingClientRect(); t.dispatchEvent(new MouseEvent('contextmenu', { bubbles: true, cancelable: true, clientX: r.left + 10, clientY: r.top + 10 })); }, sel, needle);
+const clickItem = async (p, label) => { await p.waitForFunction((l) => [...document.querySelectorAll('.ctx-menu [role=menuitem]')].some((b) => b.textContent.includes(l)), {}, label); await p.evaluate((l) => [...document.querySelectorAll('.ctx-menu [role=menuitem]')].find((b) => b.textContent.includes(l)).click(), label); };
+const convMenu = (p, name) => p.evaluate((n) => [...document.querySelectorAll('.conv-item')].find((x) => x.querySelector('.conv-name')?.textContent === n).querySelector('.conv-more').click(), name);
 const callQa = (p) => p.evaluate(() => ({ ...window.__pichatCall, history: undefined }));
 async function type(p, txt) { await p.click('.composer-input'); await p.type('.composer-input', txt, { delay: 5 }); }
 async function send(p, txt) { await type(p, txt); await p.click('.send-btn'); }
@@ -163,8 +167,10 @@ try {
     await B.waitForSelector('.ctx-menu');
     await B.evaluate(() => [...document.querySelectorAll('.ctx-menu button')].find((b) => b.textContent.includes('Trả lời')).click());
     await B.waitForSelector('.reply-bar:not([hidden])');
-    await B.click('.composer-row .icon-btn'); // emoji
-    await B.click('.emoji-pop .emoji');
+    await B.click('.panel-btn'); // bảng sticker/emoji
+    await B.waitForSelector('.sticker-panel:not([hidden])');
+    await B.click('.sp-tab[data-tab="emoji"]');
+    await B.click('.sticker-panel .emoji');
     await type(B, ' Em nhận được rồi ạ, ảnh rõ lắm');
     await B.click('.send-btn');
     await A.waitForFunction(() => [...document.querySelectorAll('.msg.theirs .quote')].some((q) => q.textContent.includes('realtime')), { timeout: 8000, polling: 150 });
@@ -226,7 +232,7 @@ try {
     await C.click('#invite-copy');
     await waitText(C, '.toast', 'Đã sao chép link mời');
     assert((await C.evaluate(() => navigator.clipboard.readText())) === invite, 'clipboard không đúng link');
-    await sleep(300); await shot(C, '07-invite.png');
+    await sleep(300); await shot(C, '07-invite.png', true);
     await C.goto(invite + '&' + Q, { waitUntil: 'networkidle0' });
     await waitText(C, '.toast', 'link mời của chính bạn');
     assert(!(await C.url()).includes('invite='), 'mã mời chưa được xoá khỏi URL');
@@ -258,7 +264,7 @@ try {
     assert(await A2.$eval('.rail', (e) => getComputedStyle(e).display !== 'none'), 'thiếu thanh rail desktop');
   });
   await step('desktop: tạo nhóm và nhắn nhóm realtime', async () => {
-    await A2.click('.list-head .icon-btn[aria-label="Tạo nhóm"]');
+    await A2.click('.list-top .icon-btn[aria-label="Tạo nhóm"]');
     await A2.waitForSelector('.modal');
     await A2.type('.modal .input', 'Dự án Nhà phố Q7');
     await A2.evaluate(() => [...document.querySelectorAll('.modal .person')].filter((l) => /Minh Thư|Quang Huy/.test(l.textContent)).forEach((l) => l.querySelector('input').click()));
@@ -272,8 +278,11 @@ try {
   });
   await step('desktop: danh bạ — chấp nhận lời mời, bạn bè thấy số ĐT, tìm theo Gmail và theo số điện thoại', async () => {
     await A2.click('.rail .tab[data-tab="contacts"]');
-    await waitText(A2, '.section h2', 'Lời mời kết bạn');
+    await A2.click('.cnav[data-cview="requests"]');
+    await waitText(A2, '.section h2', 'Lời mời đã nhận (1)');
     await A2.evaluate(() => [...document.querySelectorAll('.section .btn')].find((b) => b.textContent === 'Đồng ý').click());
+    await A2.waitForFunction(() => !document.querySelector('.cnav[data-cview="requests"] .badge'));
+    await A2.click('.cnav[data-cview="friends"]');
     await waitText(A2, '.section h2', 'Bạn bè (3)');
     await waitText(A2, '.section', '0987 000 002'); // bạn bè thấy số điện thoại của nhau
     await A2.type('#find-input', 'quanghuy.kc@gmail.com');
@@ -284,6 +293,117 @@ try {
     await waitText(A2, '.find-results', 'Thảo Nguyên');
     assert(!(await text(A2, '.find-results')).includes('0356'), 'kết quả tìm kiếm lộ số điện thoại');
     await A2.click('.rail .tab[data-tab="chats"]');
+  });
+
+  // ═════════════ KIỂU ZALO (v0.5) ═════════════
+  await step('zalo: giao diện tối mặc định + menu bánh răng đủ mục', async () => {
+    assert(await A2.evaluate(() => document.documentElement.dataset.theme === 'dark'), 'chưa mặc định giao diện tối');
+    await A2.click('#rail-gear');
+    await A2.waitForSelector('.ctx-menu');
+    const items = await A2.$$eval('.ctx-menu [role=menuitem]', (bs) => bs.map((b) => b.textContent));
+    for (const t of ['Thông tin tài khoản', 'Cài đặt', 'Dữ liệu', 'Ngôn ngữ', 'Hỗ trợ', 'Đăng xuất', 'Thoát']) assert(items.some((x) => x.includes(t)), 'menu bánh răng thiếu ' + t);
+    await A2.keyboard.press('Escape');
+    assert(await A2.$('#rail-cloud'), 'thiếu Cloud của tôi');
+  });
+  await step('zalo: @nhắc tên trong nhóm (tô xanh) + gửi sticker', async () => {
+    await clickConv(A2, 'Dự án Nhà phố Q7'); await clickConv(B2, 'Dự án Nhà phố Q7');
+    await A2.waitForFunction(() => /3 thành viên/.test(document.querySelector('.thread-title')?.textContent));
+    await type(A2, '@Min');
+    await A2.waitForSelector('.mention-pop:not([hidden]) .mention-item');
+    const opts = await A2.$$eval('.mention-item', (bs) => bs.map((b) => b.textContent));
+    assert(opts.some((t) => t.includes('Minh Thư')), 'gợi ý @ thiếu Minh Thư');
+    await A2.evaluate(() => [...document.querySelectorAll('.mention-item')].find((x) => x.textContent.includes('Minh Thư')).dispatchEvent(new MouseEvent('mousedown', { bubbles: true, cancelable: true })));
+    await A2.type('.composer-input', 'xem bản vẽ giúp anh');
+    await A2.click('.send-btn');
+    await B2.waitForSelector('.msg.theirs .mention.me');
+    await A2.click('.tool-sticker');
+    await A2.waitForSelector('.sticker-panel:not([hidden]) .sp-sticker');
+    await A2.click('.sticker-panel .sp-sticker');
+    await B2.waitForFunction(() => { const i = document.querySelector('.msg[data-type="sticker"] .sticker-img'); return i && i.complete && i.naturalWidth > 0; });
+    await A2.evaluate(() => { const p = document.querySelector('.sticker-panel'); if (p) p.hidden = true; });
+  });
+  await step('zalo: thả cảm xúc realtime (👍 nhanh, đổi ❤️) có chip đếm', async () => {
+    await B2.evaluate(() => [...document.querySelectorAll('.msg.theirs')].find((m) => m.textContent.includes('xem bản vẽ')).querySelector('.like-btn').click());
+    await A2.waitForFunction(() => [...document.querySelectorAll('.msg.mine .react-chip')].some((c) => c.textContent.includes('👍') && c.textContent.includes('1')));
+    await openMenu(B2, '.msg.theirs', 'xem bản vẽ');
+    await B2.waitForSelector('.ctx-menu .menu-reacts');
+    await B2.click('.ctx-menu .menu-reacts .react-opt[data-emoji="❤️"]');
+    await A2.waitForFunction(() => [...document.querySelectorAll('.msg.mine .react-chip')].some((c) => c.textContent.includes('❤️')) && ![...document.querySelectorAll('.msg.mine .react-chip')].some((c) => c.textContent.includes('👍')));
+  });
+  await step('zalo: ghim tin nhắn → thanh ghim ở đầu hội thoại của cả nhóm', async () => {
+    await openMenu(A2, '.msg.mine', 'xem bản vẽ');
+    await clickItem(A2, 'Ghim tin nhắn');
+    await B2.waitForFunction(() => { const b = document.querySelector('.pin-banner'); return b && !b.hidden && b.offsetHeight > 0 && b.textContent.includes('xem bản vẽ'); });
+    await waitText(B2, '.sys-msg', 'đã ghim một tin nhắn');
+  });
+  await step('zalo: xoá chỉ ở phía tôi (người khác vẫn thấy, tải lại vẫn mất)', async () => {
+    await send(B2, 'Tin nháp em sẽ xoá phía em');
+    await waitText(A2, '.msg.theirs .text', 'Tin nháp em sẽ xoá');
+    await openMenu(B2, '.msg.mine', 'Tin nháp em');
+    await clickItem(B2, 'Xoá chỉ ở phía tôi');
+    await B2.waitForFunction(() => ![...document.querySelectorAll('.msg')].some((m) => m.textContent.includes('Tin nháp em')));
+    await sleep(600);
+    assert(await A2.evaluate(() => [...document.querySelectorAll('.msg')].some((m) => m.textContent.includes('Tin nháp em'))), 'xoá phía tôi mà người khác cũng mất');
+    await B2.reload({ waitUntil: 'networkidle0' });
+    await B2.waitForSelector('.msg');
+    await waitText(B2, '.msg', 'xem bản vẽ');
+    assert(!(await B2.evaluate(() => [...document.querySelectorAll('.msg')].some((m) => m.textContent.includes('Tin nháp em')))), 'tải lại thì tin đã xoá phía tôi hiện lại');
+  });
+  await step('zalo: chuyển tiếp tin nhắn sang trò chuyện khác', async () => {
+    await openMenu(A2, '.msg.mine', 'xem bản vẽ');
+    await clickItem(A2, 'Chuyển tiếp');
+    await A2.waitForSelector('.fwd-picker label');
+    await A2.evaluate(() => [...document.querySelectorAll('.fwd-picker label')].find((l) => l.textContent.includes('Minh Thư')).querySelector('input').click());
+    await A2.click('#fwd-send');
+    await waitText(A2, '.toast', 'Đã chuyển tiếp');
+    await clickConv(B2, 'Anh Giáp');
+    await waitText(B2, '.msg.theirs', 'xem bản vẽ');
+  });
+  await step('zalo: ghim hội thoại lên đầu + đánh dấu chưa đọc', async () => {
+    await convMenu(A2, 'Quang Huy'); await clickItem(A2, 'Ghim hội thoại');
+    await A2.waitForFunction(() => document.querySelector('.conv-item .conv-name')?.textContent === 'Quang Huy');
+    await convMenu(A2, 'Minh Thư'); await clickItem(A2, 'Đánh dấu chưa đọc');
+    await A2.waitForFunction(() => [...document.querySelectorAll('.conv-item')].some((x) => x.querySelector('.conv-name').textContent === 'Minh Thư' && x.querySelector('.badge')));
+    await sleep(300); await shot(A2, '09-zalo-desktop-dark.png');
+  });
+  await step('zalo: ẩn trò chuyện bằng mã PIN → tìm đúng tên → "Nhập mã PIN để mở trò chuyện"', async () => {
+    await convMenu(A2, 'Quang Huy'); await clickItem(A2, 'Ẩn trò chuyện');
+    await A2.waitForSelector('.pin-bg .pin-box'); await sleep(120);
+    await A2.keyboard.type('2580');
+    await A2.waitForFunction(() => document.querySelector('.pin-bg h3')?.textContent.includes('Nhập lại'));
+    await sleep(120); await A2.keyboard.type('2580');
+    await A2.waitForFunction(() => !document.querySelector('.pin-bg') && ![...document.querySelectorAll('.conv-item .conv-name')].some((n) => n.textContent === 'Quang Huy'));
+    await A2.type('#conv-search', 'Quang'); await sleep(500);
+    assert(!(await A2.evaluate(() => [...document.querySelectorAll('.conv-item[data-conv]')].some((x) => x.textContent.includes('Quang Huy')))), 'tìm 1 phần tên đã lộ trò chuyện ẩn');
+    await A2.type('#conv-search', ' Huy');
+    await A2.waitForFunction(() => [...document.querySelectorAll('.conv-item[data-conv]')].some((x) => x.textContent.includes('Quang Huy')));
+    await A2.evaluate(() => [...document.querySelectorAll('.conv-item[data-conv]')].find((x) => x.textContent.includes('Quang Huy')).click());
+    await waitText(A2, '.pin-bg h3', 'Nhập mã PIN để mở trò chuyện');
+    assert((await text(A2, '.pin-bg')).includes('Quên mã PIN? Bạn phải cài đặt lại mã.'), 'thiếu dòng Quên mã PIN');
+    await sleep(200); await shot(A2, '10-zalo-pin.png');
+    await A2.keyboard.type('1111');
+    await waitText(A2, '.pin-err', 'Mã PIN không đúng');
+    await A2.keyboard.type('2580');
+    await A2.waitForFunction(() => document.querySelector('.thread-title b')?.textContent.includes('Quang Huy'));
+    // nhắn từ danh bạ cũng không lách được PIN: khoá lại rồi thử
+    await A2.reload({ waitUntil: 'networkidle0' });
+    await A2.waitForSelector('.conv-item');
+    assert(!(await A2.evaluate(() => [...document.querySelectorAll('.conv-item .conv-name')].some((n) => n.textContent === 'Quang Huy'))), 'tải lại thì trò chuyện ẩn hiện ra');
+    await waitText(A2, '.pin-bg h3', 'Nhập mã PIN'); // mở lại link của trò chuyện ẩn vẫn phải nhập PIN
+    assert(!(await A2.$('.thread-title')) || !(await text(A2, '.thread-title')).includes('Quang Huy'), 'link trò chuyện ẩn mở được khi chưa nhập PIN');
+    await A2.keyboard.press('Escape');
+    await A2.waitForFunction(() => !document.querySelector('.pin-bg'));
+  });
+  await step('zalo: chuyển giao diện sáng/tối', async () => {
+    await A2.evaluate(() => { location.hash = ''; }); await sleep(400);
+    await A2.click('#rail-gear');
+    await clickItem(A2, 'Cài đặt');
+    await A2.waitForSelector('#theme-seg');
+    await A2.evaluate(() => [...document.querySelectorAll('#theme-seg button')].find((b) => b.textContent.includes('Sáng')).click());
+    await A2.waitForFunction(() => document.documentElement.dataset.theme === 'light');
+    await A2.evaluate(() => [...document.querySelectorAll('#theme-seg button')].find((b) => b.textContent.includes('Tối')).click());
+    await A2.waitForFunction(() => document.documentElement.dataset.theme === 'dark');
+    await A2.evaluate(() => document.querySelector('.modal-bg')?.remove());
   });
   let qaDesk;
   await step('desktop: gọi video WebRTC 1-1 kết nối thành công', async () => {

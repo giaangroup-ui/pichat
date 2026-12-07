@@ -2,7 +2,7 @@
 import { PGlite } from "@electric-sql/pglite";
 import fs from "node:fs";
 const read = (rel) => fs.readFileSync(new URL(rel, import.meta.url), "utf8");
-export const MIGRATIONS = ["../supabase/migrations/001_pichat.sql", "../supabase/migrations/002_storage_realtime.sql", "../supabase/migrations/003_hardening.sql", "../supabase/migrations/004_phone.sql", "../supabase/migrations/005_invite.sql"];
+export const MIGRATIONS = ["../supabase/migrations/001_pichat.sql", "../supabase/migrations/002_storage_realtime.sql", "../supabase/migrations/003_hardening.sql", "../supabase/migrations/004_phone.sql", "../supabase/migrations/005_invite.sql", "../supabase/migrations/006_zalo.sql"];
 
 export async function makeDb() {
   const db = new PGlite();

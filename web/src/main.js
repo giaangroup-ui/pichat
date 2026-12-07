@@ -5,6 +5,8 @@ import { h, toast, viError, parseLoginId } from './util.js';
 import { passwordField } from './pwfield.js';
 import { ic, I } from './icons.js';
 import { initPwa } from './pwa.js';
+import { applyTheme } from './theme.js';
+applyTheme();
 import { captureInvite, pendingInvite } from './invite.js';
 
 const root = document.getElementById('app');

@@ -22,8 +22,10 @@ export function avatar(p, size = 44, online = false) {
   return el;
 }
 export function groupAvatar(members, size = 44) {
-  const el = h('div', { class: 'avatar group', style: `--s:${size}px;--gs:${size}px` });
-  members.slice(0, 4).forEach((m) => el.append(avatar(m, Math.round(size * 0.5))));
+  const el = h('div', { class: 'avatar group', style: `--s:${size}px;--gs:${size}px`, 'data-count': members.length });
+  const many = members.length > 4;
+  members.slice(0, many ? 3 : 4).forEach((m) => el.append(avatar(m, Math.round(size * 0.5))));
+  if (many) el.append(h('div', { class: 'avatar ga-count', style: `--s:${Math.round(size * 0.5)}px` }, h('span', {}, members.length > 99 ? '99+' : String(members.length))));
   return el;
 }
 const pad = (n) => String(n).padStart(2, '0');
@@ -40,8 +42,7 @@ export function shortTime(d) {
   d = new Date(d); const diff = (Date.now() - d) / 1000;
   if (diff < 60) return 'Vừa xong';
   if (diff < 3600) return `${Math.floor(diff / 60)} phút`;
-  if (sameDay(d, new Date())) return hhmm(d);
-  if (sameDay(d, new Date(Date.now() - 864e5))) return 'Hôm qua';
+  if (diff < 86400) return `${Math.floor(diff / 3600)} giờ`;
   const days = Math.floor(diff / 86400);
   if (days < 7) return `${days} ngày`;
   return `${pad(d.getDate())}/${pad(d.getMonth() + 1)}`;
@@ -60,6 +61,7 @@ export function toast(text, { onClick, icon } = {}) {
   const host = document.getElementById('toasts');
   const t = h('div', { class: 'toast', role: 'status', onclick: () => { onClick?.(); t.remove(); } }, icon ? h('span', { class: 'toast-ic' }, icon) : null, h('span', {}, text));
   host.append(t);
+  while (host.children.length > 3) host.firstElementChild.remove();
   setTimeout(() => t.classList.add('out'), 3800);
   setTimeout(() => t.remove(), 4300);
 }

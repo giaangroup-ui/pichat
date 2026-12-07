@@ -1,7 +1,7 @@
 {
   "name": "pichat",
   "private": true,
-  "version": "0.4.1",
+  "version": "0.5.0",
   "description": "PiChat — nhắn tin & gọi thoại/video (PWA)",
   "type": "module",
   "scripts": {

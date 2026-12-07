@@ -42,6 +42,19 @@ cd web && npm run build:qa && cd ../qa && npm install && npm run e2e   # cần g
   đổi bằng `reset_invite_code()`), `invite_info(code)` (tên người mời, cho cả khách chưa đăng nhập), `accept_invite(code)` kiểm mã trên máy chủ và tạo quan hệ
   bạn bè `accepted` (chặn tự mời, mã sai, người đã bị chặn; không tạo trùng; lời mời đang chờ → thành bạn). Mã mời được giữ trong localStorage qua bước đăng ký.
   Kiểm tra máy chủ thật: `PICHAT_ENV=... node qa/live-auth.mjs <URL> [ảnh-login.png] [ảnh-mời.png]`.
+- **Giao diện kiểu Zalo PC (v0.5.0):** mặc định nền tối (đổi Sáng/Tối ở Cài đặt hoặc Cá nhân), rail trái (Tin nhắn, Danh bạ, Cloud của tôi, bánh răng:
+  Thông tin tài khoản / Cài đặt / Dữ liệu / Ngôn ngữ / Hỗ trợ / Đăng xuất / Thoát), danh sách có tab Tất cả / Chưa đọc / Phân loại, ảnh nhóm ghép + số thành viên,
+  thời gian "4 phút", "2 giờ"; đầu hội thoại có thêm thành viên, gọi video, tìm trong hội thoại, bảng thông tin bên phải; thanh công cụ soạn tin (sticker, ảnh, file,
+  danh thiếp, chụp màn hình, định dạng `*đậm*` `_nghiêng_` `~gạch~`, tin nhắn nhanh, "…": quan trọng/khẩn cấp).
+  - Tin nhắn: Trả lời, Chuyển tiếp, Sao chép, **Ghim** (thanh ghim ở đầu, tối đa 3), Đánh dấu tin quan trọng, **Thu hồi** (mọi người), **Xoá chỉ ở phía tôi**.
+  - **Cảm xúc** ❤️👍😆😮😭😡: nút 👍 góc bong bóng (bấm = 👍, rê chuột/chạm = bảng chọn), chip đếm, realtime.
+  - **Ẩn trò chuyện bằng mã PIN 4 số**: tìm đúng tên → "Nhập mã PIN để mở trò chuyện"; PIN băm SHA-256 + salt trên máy chủ, khoá 5 phút sau 5 lần sai;
+    "Quên mã PIN?" → cài lại mã = xoá lịch sử các trò chuyện ẩn **ở phía mình**.
+  - Hội thoại: ghim lên đầu, đánh dấu chưa đọc, tắt thông báo (1 giờ / 4 giờ / đến 8:00 / đến khi mở lại), ẩn, xoá hội thoại (phía mình).
+  - @nhắc tên trong nhóm (@Tất cả, @tên — tô xanh, báo cả khi tắt thông báo); Sticker (32 sticker SVG tự vẽ — `web/scripts/gen-stickers.mjs`) / Emoji (tìm tiếng Việt, Gần đây).
+  - Danh bạ: bạn bè (tìm, sắp xếp, A–Z), nhóm, lời mời; tìm kiếm có tab Tất cả / Liên hệ / Tin nhắn / File; Cloud của tôi (tự nhắn cho mình, thẻ file "Đã gửi").
+  - Migration `006_zalo.sql`: `message_reactions`, `message_user_state` (xoá phía tôi, gắn sao), `conversation_prefs` (ghim/tắt TB/ẩn/chưa đọc/xoá — chỉ chủ thấy),
+    `user_pins` (không cấp quyền; chỉ qua RPC), RPC `react_message`, `pin_message`, `set/verify/reset_hidden_pin`, `get_or_create_self`; RLS test `tests/` (24 test).
 - **Logo:** `python3 web/scripts/gen-icons.py <logo.png>` sinh favicon/apple-touch/PWA/maskable và cập nhật theme-color.
 
 ## Còn thiếu (cần chủ dự án)
@@ -53,7 +66,7 @@ cd web && npm run build:qa && cd ../qa && npm install && npm run e2e   # cần g
 4. Realtime "chỉ kênh private": app đã dùng kênh private cho gõ phím/cuộc gọi/online; danh sách tin dùng postgres_changes (đã lọc RLS). Không bật tuỳ chọn "Private only" trong Dashboard nếu chưa chuyển kênh `db-*` sang private.
 
 ## Giai đoạn 2
-Web Push khi app đóng (Edge Function + VAPID), gọi nhóm (SFU: LiveKit/Cloudflare Calls), chỉnh sửa tin, ghim/tìm trong hội thoại,
-cảm xúc (reaction), chặn người dùng từ giao diện, sticker, đồng bộ danh bạ điện thoại.
+Web Push khi app đóng (Edge Function + VAPID), gọi nhóm (SFU: LiveKit/Cloudflare Calls), chỉnh sửa tin, chặn người dùng từ giao diện,
+GIF (cần khoá GIPHY/Tenor), bình chọn / nhắc hẹn / ghi chú nhóm, tiếng Anh, đồng bộ danh bạ điện thoại.
 
 > Lưu ý TURN: thông tin TURN nằm trong bundle công khai — dùng khoá TURN có hạn mức/ngắn hạn (Metered/Cloudflare cấp API tạo credential tạm) khi có nhiều người dùng.

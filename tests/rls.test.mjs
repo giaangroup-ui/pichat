@@ -236,3 +236,105 @@ test("invite: mã bí mật chỉ chủ đọc được, nhận lời mời → 
   await rejects(as(db, V, "select accept_invite($1)", [code]), /invalid invite/);
   await rejects(as(db, X, "update profiles set invite_code='abcdefghij' where id=$1", [X]), /permission denied/);
 });
+
+// ═════════════ 006 · kiểu Zalo ═════════════
+test("zalo: sticker gửi được; không tự đặt pinned_at khi chèn; thu hồi sticker", async () => {
+  const [s] = await rows(A, "insert into messages(conversation_id, sender_id, type, meta) values ($1,$2,'sticker',$3) returning id", [dm, A, { sticker: "pi/hi" }]);
+  await rejects(as(db, A, "insert into messages(conversation_id, sender_id, type, body, pinned_at) values ($1,$2,'text','x',now())", [dm, A]), DENY);
+  await rejects(as(db, A, "insert into messages(conversation_id, sender_id, type, body) values ($1,$2,'system','giả hệ thống')", [dm, A]), DENY);
+  await as(db, A, "select recall_message($1)", [s.id]);
+  assert.ok((await rows(B, "select recalled_at from messages where id=$1", [s.id]))[0].recalled_at);
+});
+test("zalo: thả cảm xúc — thành viên thả/đổi/gỡ qua RPC, người ngoài không thấy, không ghi trực tiếp", async () => {
+  const [m] = await rows(B, "insert into messages(conversation_id, sender_id, type, body) values ($1,$2,'text','Thả tim đi') returning id", [dm, B]);
+  await as(db, A, "select react_message($1, '❤️')", [m.id]);
+  await as(db, B, "select react_message($1, '👍')", [m.id]);
+  await as(db, A, "select react_message($1, '😆')", [m.id]); // đổi
+  let r = await rows(B, "select user_id, emoji from message_reactions where message_id=$1 order by emoji", [m.id]);
+  assert.equal(r.length, 2); assert.deepEqual(r.map((x) => x.emoji).sort(), ["👍", "😆"].sort());
+  assert.equal((await rows(C, "select * from message_reactions where message_id=$1", [m.id])).length, 0, "người ngoài không thấy");
+  await rejects(as(db, C, "select react_message($1, '❤️')", [m.id]), /not a member/);
+  await rejects(as(db, A, "select react_message($1, '💩')", [m.id]), /invalid reaction/);
+  await rejects(as(db, A, "insert into message_reactions(message_id, user_id, conversation_id, emoji) values ($1,$2,$3,'❤️')", [m.id, B, dm]), DENY);
+  await rejects(as(db, A, "update message_reactions set emoji='😡' where message_id=$1", [m.id]), DENY);
+  await as(db, A, "select react_message($1, null)", [m.id]); // gỡ
+  r = await rows(A, "select emoji from message_reactions where message_id=$1 and user_id=$2", [m.id, A]);
+  assert.equal(r[0].emoji, null);
+});
+test("zalo: xoá tin chỉ ở phía tôi — tôi không thấy nữa, người kia vẫn thấy; không xoá hộ người khác", async () => {
+  const [m] = await rows(A, "insert into messages(conversation_id, sender_id, type, body) values ($1,$2,'text','Xoá phía tôi') returning id", [dm, A]);
+  await as(db, A, "insert into message_user_state(user_id, message_id, conversation_id, hidden_at) values ($1,$2,$3,now())", [A, m.id, dm]);
+  assert.equal((await rows(A, "select * from messages where id=$1", [m.id])).length, 0, "A đã xoá phía mình");
+  assert.equal((await rows(B, "select * from messages where id=$1", [m.id])).length, 1, "B vẫn thấy");
+  await rejects(as(db, A, "insert into message_user_state(user_id, message_id, conversation_id, hidden_at) values ($1,$2,$3,now())", [B, m.id, dm]), DENY);
+  await rejects(as(db, C, "insert into message_user_state(user_id, message_id, conversation_id, hidden_at) values ($1,$2,$3,now())", [C, m.id, dm]), DENY);
+  assert.equal((await rows(B, "select * from message_user_state")).length, 0, "B không thấy trạng thái riêng của A");
+  const l = await rows(A, "select last_message from list_conversations() where id=$1", [dm]);
+  assert.notEqual(l[0].last_message?.id, m.id, "tin cuối trong danh sách không còn tin đã xoá");
+});
+test("zalo: ghim tin nhắn — thành viên ghim/bỏ ghim qua RPC, tối đa 3, có tin hệ thống; người ngoài bị chặn", async () => {
+  const ids = [];
+  for (const t of ["g1", "g2", "g3", "g4"]) ids.push((await rows(A, "insert into messages(conversation_id, sender_id, type, body) values ($1,$2,'text',$3) returning id", [dm, A, t]))[0].id);
+  for (const id of ids) await as(db, B, "select pin_message($1, true)", [id]);
+  const pinned = await rows(A, "select id from messages where conversation_id=$1 and pinned_at is not null", [dm]);
+  assert.equal(pinned.length, 3); assert.ok(!pinned.some((p) => p.id === ids[0]), "tin ghim cũ nhất bị bỏ");
+  assert.ok((await rows(A, "select * from messages where conversation_id=$1 and type='system' and body like 'đã ghim%'", [dm])).length >= 4);
+  await rejects(as(db, C, "select pin_message($1, true)", [ids[1]]), /not a member/);
+  await as(db, A, "select pin_message($1, false)", [ids[3]]);
+  assert.equal((await rows(A, "select id from messages where conversation_id=$1 and pinned_at is not null", [dm])).length, 2);
+});
+test("zalo: tuỳ chọn hội thoại riêng tư — ghim/tắt TB/ẩn/chưa đọc chỉ mình thấy; xoá hội thoại phía tôi", async () => {
+  await as(db, A, "insert into conversation_prefs(user_id, conversation_id, pinned_at, muted_until, marked_unread) values ($1,$2,now(),'infinity',true)", [A, dm]);
+  let l = await rows(A, "select pinned_at, muted_until, marked_unread, hidden from list_conversations() where id=$1", [dm]);
+  assert.ok(l[0].pinned_at); assert.ok(l[0].marked_unread); assert.equal(l[0].hidden, false);
+  assert.equal((await rows(B, "select * from conversation_prefs")).length, 0, "B không thấy tuỳ chọn của A");
+  l = await rows(B, "select pinned_at from list_conversations() where id=$1", [dm]);
+  assert.equal(l[0].pinned_at, null);
+  await rejects(as(db, A, "insert into conversation_prefs(user_id, conversation_id) values ($1,$2)", [B, dm]), DENY);
+  await rejects(as(db, D, "insert into conversation_prefs(user_id, conversation_id, hidden) values ($1,$2,true)", [D, dm]), DENY);
+  await as(db, A, "update conversation_prefs set cleared_at=now() where user_id=$1 and conversation_id=$2", [A, dm]);
+  assert.equal((await rows(A, "select * from messages where conversation_id=$1", [dm])).length, 0, "A đã xoá lịch sử phía mình");
+  assert.ok((await rows(B, "select * from messages where conversation_id=$1", [dm])).length > 3, "B vẫn còn lịch sử");
+  l = await rows(A, "select last_message, unread from list_conversations() where id=$1", [dm]);
+  assert.equal(l[0].last_message, null); assert.equal(l[0].unread, 0);
+  await as(db, B, "insert into messages(conversation_id, sender_id, type, body) values ($1,$2,'text','tin mới sau khi xoá')", [dm, B]);
+  l = await rows(A, "select last_message, unread from list_conversations() where id=$1", [dm]);
+  assert.equal(l[0].last_message.body, "tin mới sau khi xoá"); assert.equal(l[0].unread, 1);
+});
+test("zalo: mã PIN trò chuyện ẩn — chỉ lưu băm, không đọc được bảng, sai 5 lần khoá, quên PIN xoá lịch sử phía tôi", async () => {
+  await rejects(as(db, A, "select * from user_pins"), DENY);
+  assert.equal((await rows(A, "select has_hidden_pin() v"))[0].v, false);
+  await rejects(as(db, A, "select set_hidden_pin('12a4')"), /invalid pin/);
+  assert.equal((await rows(A, "select set_hidden_pin('1234') v"))[0].v, true);
+  assert.equal((await rows(A, "select has_hidden_pin() v"))[0].v, true);
+  const raw = (await db.query("select pin_hash, salt from user_pins where user_id=$1", [A])).rows[0];
+  assert.ok(raw.pin_hash.length === 64 && !raw.pin_hash.includes("1234"), "không lưu PIN dạng rõ");
+  assert.equal((await rows(A, "select verify_hidden_pin('1234') v"))[0].v, true);
+  assert.equal((await rows(A, "select verify_hidden_pin('0000') v"))[0].v, false);
+  assert.equal((await rows(B, "select verify_hidden_pin('1234') v"))[0].v, false, "B chưa có PIN");
+  assert.equal((await rows(A, "select set_hidden_pin('5678', '0000') v"))[0].v, false, "đổi PIN cần đúng PIN cũ");
+  assert.equal((await rows(A, "select set_hidden_pin('5678', '1234') v"))[0].v, true);
+  for (let i = 0; i < 5; i++) await rows(A, "select verify_hidden_pin('1111') v");
+  await rejects(as(db, A, "select verify_hidden_pin('5678')"), /pin locked/);
+  await rejects(as(db, null, "select verify_hidden_pin('5678')"), DENY);
+  // ẩn hội thoại A–C rồi quên PIN
+  const ac = (await rows(A, "select get_or_create_direct($1) id", [C]))[0].id;
+  await as(db, A, "insert into conversation_prefs(user_id, conversation_id, hidden) values ($1,$2,true) on conflict (user_id, conversation_id) do update set hidden=true", [A, ac]);
+  assert.equal((await rows(A, "select hidden from list_conversations() where id=$1", [ac]))[0].hidden, true);
+  const n = (await rows(A, "select reset_hidden_pin() n"))[0].n;
+  assert.equal(n, 1);
+  assert.equal((await rows(A, "select has_hidden_pin() v"))[0].v, false);
+  const after = (await rows(A, "select hidden, cleared_at from list_conversations() where id=$1", [ac]))[0];
+  assert.equal(after.hidden, false); assert.ok(after.cleared_at);
+  assert.equal((await rows(A, "select * from messages where conversation_id=$1", [ac])).length, 0);
+  assert.ok((await rows(C, "select * from messages where conversation_id=$1", [ac])).length >= 1, "C không mất tin");
+});
+test("zalo: Cloud của tôi — hội thoại với chính mình, idempotent, người khác không thấy", async () => {
+  const s1 = (await rows(A, "select get_or_create_self() id"))[0].id;
+  assert.equal((await rows(A, "select get_or_create_self() id"))[0].id, s1);
+  await as(db, A, "insert into messages(conversation_id, sender_id, type, body) values ($1,$2,'text','ghi chú riêng')", [s1, A]);
+  assert.equal((await rows(A, "select is_self from list_conversations() where id=$1", [s1]))[0].is_self, true);
+  assert.equal((await rows(B, "select * from messages where conversation_id=$1", [s1])).length, 0);
+  await rejects(as(db, B, "insert into messages(conversation_id, sender_id, type, body) values ($1,$2,'text','x')", [s1, B]), DENY);
+  await rejects(as(db, null, "select get_or_create_self()"), DENY);
+});

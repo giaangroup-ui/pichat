@@ -34,6 +34,8 @@ export async function createSupabaseBackend() {
       .on('postgres_changes', { event: '*', schema: 'public', table: 'conversation_members' }, () => ev.emit('conversations'))
       .on('postgres_changes', { event: 'UPDATE', schema: 'public', table: 'conversations' }, () => ev.emit('conversations'))
       .on('postgres_changes', { event: '*', schema: 'public', table: 'message_reads' }, (p) => ev.emit('reads', p.new))
+      .on('postgres_changes', { event: '*', schema: 'public', table: 'message_reactions' }, (p) => p.new?.message_id && ev.emit('reaction', p.new))
+      .on('postgres_changes', { event: '*', schema: 'public', table: 'conversation_prefs' }, () => ev.emit('conversations'))
       .subscribe();
     onlineChan = sb.channel('online', { config: { private: true, presence: { key: user.id } } });
     onlineChan.on('presence', { event: 'sync' }, () => ev.emit('presence', new Set(Object.keys(onlineChan.presenceState()))))
@@ -143,6 +145,38 @@ export async function createSupabaseBackend() {
       return ok(await sb.from('messages').insert({ conversation_id: conv, sender_id: user.id, type, body, attachment, meta, reply_to }).select().single());
     },
     async recall(id) { ok(await sb.rpc('recall_message', { msg: id })); },
+    // ── kiểu Zalo (006) ──
+    async react(msg, emoji) { ok(await sb.rpc('react_message', { msg, emoji })); },
+    async reactions(conv, ids) {
+      if (!ids.length) return [];
+      return ok(await sb.from('message_reactions').select('message_id,user_id,emoji').eq('conversation_id', conv).in('message_id', ids.slice(-150)).not('emoji', 'is', null));
+    },
+    async hideMessage(m) { ok(await sb.from('message_user_state').upsert({ user_id: user.id, message_id: m.id, conversation_id: m.conversation_id, hidden_at: new Date().toISOString() }, { onConflict: 'user_id,message_id' })); },
+    async starMessage(m, on) { ok(await sb.from('message_user_state').upsert({ user_id: user.id, message_id: m.id, conversation_id: m.conversation_id, starred_at: on ? new Date().toISOString() : null }, { onConflict: 'user_id,message_id' })); },
+    async starredIds(conv) { return ok(await sb.from('message_user_state').select('message_id').eq('user_id', user.id).eq('conversation_id', conv).not('starred_at', 'is', null)).map((r) => r.message_id); },
+    async pinMessage(msg, pin) { ok(await sb.rpc('pin_message', { msg, pin })); },
+    async pinnedMessages(conv) { return ok(await sb.from('messages').select('*').eq('conversation_id', conv).not('pinned_at', 'is', null).order('pinned_at', { ascending: false }).limit(3)); },
+    async setConvPrefs(conv, patch) { ok(await sb.from('conversation_prefs').upsert({ user_id: user.id, conversation_id: conv, ...patch, updated_at: new Date().toISOString() }, { onConflict: 'user_id,conversation_id' })); },
+    async hasPin() { return !!ok(await sb.rpc('has_hidden_pin')); },
+    async setPin(new_pin, old_pin = null) { return !!ok(await sb.rpc('set_hidden_pin', { new_pin, old_pin })); },
+    async verifyPin(pin) { return !!ok(await sb.rpc('verify_hidden_pin', { pin })); },
+    async resetPin() { return ok(await sb.rpc('reset_hidden_pin')); },
+    async getOrCreateSelf() { return ok(await sb.rpc('get_or_create_self')); },
+    async searchMessages(q, kind = 'text') {
+      const like = '%' + q.replace(/[%_\\]/g, '') + '%';
+      let x = sb.from('messages').select('*').is('recalled_at', null).order('created_at', { ascending: false }).limit(30);
+      x = kind === 'file' ? x.eq('type', 'file').ilike('attachment->>name', like) : x.eq('type', 'text').ilike('body', like);
+      return ok(await x);
+    },
+    async forward(m, conv) {
+      let attachment = m.attachment || null;
+      if (attachment?.path) {
+        const to = `conv/${conv}/${user.id}/${Date.now()}-${rid().slice(0, 8)}.${extOf(attachment.name, attachment.mime)}`;
+        ok(await sb.storage.from('chat').copy(attachment.path, to));
+        attachment = { ...attachment, path: to };
+      }
+      return ok(await sb.from('messages').insert({ conversation_id: conv, sender_id: user.id, type: m.type, body: m.body, attachment, meta: { ...(m.meta || {}), forwarded: true, mentions: undefined } }).select().single());
+    },
     async mark(conv, seen) { await sb.rpc('mark_conversation', { conv, seen }); },
     async reads(conv) { return ok(await sb.from('message_reads').select('*').eq('conversation_id', conv)); },
     async fileUrl(path) {
