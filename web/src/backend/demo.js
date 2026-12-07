@@ -53,14 +53,14 @@ function seed() {
       { conversation_id: ab, user_id: U.a.id, last_read_at: ago(1480), last_delivered_at: ago(200) },
       { conversation_id: ab, user_id: U.b.id, last_read_at: ago(290), last_delivered_at: ago(290) },
     ],
-    calls: [], reactions: [], mstate: [], prefs: [], pins: [],
+    calls: [], reactions: [], mstate: [], prefs: [], pins: [], pollvotes: [],
   };
 }
 
 // Mỗi bản ghi một khoá localStorage (các tab Chrome đồng bộ localStorage không tức thời — ghi cả khối sẽ đè mất dữ liệu)
 const P = 'pichat-demo:';
 const TABLES = { profiles: (r) => r.id, contacts: (r) => r.id, conversations: (r) => r.id, members: (r) => r.conversation_id + '|' + r.user_id, messages: (r) => r.id, reads: (r) => r.conversation_id + '|' + r.user_id, calls: (r) => r.id,
-  reactions: (r) => r.message_id + '|' + r.user_id, mstate: (r) => r.user_id + '|' + r.message_id, prefs: (r) => r.user_id + '|' + r.conversation_id, pins: (r) => r.user_id };
+  reactions: (r) => r.message_id + '|' + r.user_id, mstate: (r) => r.user_id + '|' + r.message_id, prefs: (r) => r.user_id + '|' + r.conversation_id, pins: (r) => r.user_id, pollvotes: (r) => r.message_id + '|' + r.user_id };
 const put = (t, r) => localStorage.setItem(`${P}${t}:${TABLES[t](r)}`, JSON.stringify(r));
 const del = (t, r) => localStorage.removeItem(`${P}${t}:${TABLES[t](r)}`);
 function load() {
@@ -107,6 +107,7 @@ export async function createDemoBackend() {
       else if (m.table === 'reads') { if (isMember(s, conv)) ev.emit('reads', m.row); }
       else if (m.table === 'profiles') ev.emit('profiles', m.row);
       else if (m.table === 'reactions') { if (isMember(s, conv)) ev.emit('reaction', m.row); }
+      else if (m.table === 'pollvotes') { if (isMember(s, conv)) ev.emit('pollvote', m.row); }
       else if (m.table === 'prefs') { if (m.row.user_id === uid) ev.emit('conversations'); }
     } else if (m.kind === 'typing') { if (m.uid !== uid && isMember(load(), m.conv)) ev.emit('typing', { conv: m.conv, uid: m.uid }); }
     else if (m.kind === 'presence') { online.set(m.uid, Date.now()); if (m.leave) online.delete(m.uid); emitPresence(); }
@@ -238,6 +239,18 @@ export async function createDemoBackend() {
 
     async listMessages(conv) { const s = load(); if (!isMember(s, conv)) return []; return s.messages.filter((m) => m.conversation_id === conv && visible(s, m)).slice(-200); },
     // ── kiểu Zalo (006) ──
+    async votePoll(msg, opts) {
+      const s = load(); const m = s.messages.find((x) => x.id === msg); if (!m || !isMember(s, m.conversation_id)) fail('not a member');
+      if (m.type !== 'poll' || m.recalled_at) fail('not a poll'); if (m.meta?.closed) fail('Bình chọn đã khoá');
+      opts = [...new Set(opts || [])].sort((a, b) => a - b); if (opts.length > 1 && !m.meta?.multi) fail('single choice');
+      if (opts.some((o) => o < 0 || o >= (m.meta?.options || []).length)) fail('bad option');
+      const r = { message_id: msg, user_id: uid, conversation_id: m.conversation_id, options: opts, updated_at: now() }; put('pollvotes', r); change('pollvotes', 'UPDATE', r);
+    },
+    async closePoll(msg) {
+      const s = load(); const m = s.messages.find((x) => x.id === msg && x.sender_id === uid && x.type === 'poll') || fail('cannot close');
+      m.meta = { ...(m.meta || {}), closed: true }; put('messages', m); change('messages', 'UPDATE', m);
+    },
+    async pollVotes(conv, ids) { return load().pollvotes.filter((r) => r.conversation_id === conv && ids.includes(r.message_id)); },
     async react(msg, emoji) {
       const s = load(); const m = s.messages.find((x) => x.id === msg); if (!m || !isMember(s, m.conversation_id)) fail('not a member');
       if (m.recalled_at || m.type === 'system') fail('cannot react');

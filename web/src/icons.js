@@ -68,6 +68,7 @@ export const I = {
   alert: S('<circle cx="12" cy="12" r="10"/><path d="M12 8v4M12 16h.01"/>'),
   poll: S('<path d="M18 20V10M12 20V4M6 20v-6"/>'),
   clock: S('<circle cx="12" cy="12" r="10"/><path d="M12 6v6l4 2"/>'),
+  calendar: S('<rect x="3" y="4" width="18" height="18" rx="2"/><path d="M16 2v4M8 2v4M3 10h18"/>'),
   note: S('<path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><path d="M14 2v6h6M8 13h8M8 17h5"/>'),
   sort: S('<path d="M3 6h18M6 12h12M10 18h4"/>'),
   at: S('<circle cx="12" cy="12" r="4"/><path d="M16 8v5a3 3 0 0 0 6 0v-1a10 10 0 1 0-3.9 7.9"/>'),

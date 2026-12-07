@@ -36,6 +36,7 @@ export async function createSupabaseBackend() {
       .on('postgres_changes', { event: '*', schema: 'public', table: 'message_reads' }, (p) => ev.emit('reads', p.new))
       .on('postgres_changes', { event: '*', schema: 'public', table: 'message_reactions' }, (p) => p.new?.message_id && ev.emit('reaction', p.new))
       .on('postgres_changes', { event: '*', schema: 'public', table: 'conversation_prefs' }, () => ev.emit('conversations'))
+      .on('postgres_changes', { event: '*', schema: 'public', table: 'poll_votes' }, (p) => p.new?.message_id && ev.emit('pollvote', p.new))
       .subscribe();
     onlineChan = sb.channel('online', { config: { private: true, presence: { key: user.id } } });
     onlineChan.on('presence', { event: 'sync' }, () => ev.emit('presence', new Set(Object.keys(onlineChan.presenceState()))))
@@ -146,6 +147,13 @@ export async function createSupabaseBackend() {
     },
     async recall(id) { ok(await sb.rpc('recall_message', { msg: id })); },
     // ── kiểu Zalo (006) ──
+    // ── bình chọn (007) ──
+    async votePoll(msg, opts) { ok(await sb.rpc('vote_poll', { msg, opts })); },
+    async closePoll(msg) { ok(await sb.rpc('close_poll', { msg })); },
+    async pollVotes(conv, ids) {
+      if (!ids.length) return [];
+      return ok(await sb.from('poll_votes').select('message_id,user_id,options').eq('conversation_id', conv).in('message_id', ids.slice(-100)));
+    },
     async react(msg, emoji) { ok(await sb.rpc('react_message', { msg, emoji })); },
     async reactions(conv, ids) {
       if (!ids.length) return [];

@@ -19,7 +19,7 @@ const stickerName = (id) => STICKER_PACKS.flatMap((p) => p.items).find((s) => s.
 
 export function startApp(api, root) {
   const S = { me: null, convs: [], contacts: [], online: new Set(), active: null, msgs: new Map(), reads: new Map(), tab: 'chats', reply: null, typing: new Map(), profiles: new Map(), filter: '', typingCh: null,
-    listTab: 'all', category: 'all', reactions: new Map(), starred: new Map(), pinned: new Map(), unlocked: new Set(), hasPin: null, side: false, csearch: null, srTab: 'all', srMsgs: null, contactsView: 'friends' };
+    listTab: 'all', category: 'all', reactions: new Map(), starred: new Map(), pinned: new Map(), unlocked: new Set(), hasPin: null, side: false, csearch: null, srTab: 'all', srMsgs: null, contactsView: 'friends', polls: new Map() };
   const calls = createCallManager(api, { profileOf, onLog: (conv, meta) => api.sendMessage(conv, { type: 'call_log', meta }).then(onMessage).catch(() => {}) });
   const unsub = [];
   window.__pichat = { S, api };
@@ -61,7 +61,12 @@ export function startApp(api, root) {
 
   // ───────────────────────── khung ─────────────────────────
   const tabs = [['chats', 'chat', 'Tin nhắn'], ['contacts', 'contacts', 'Danh bạ'], ['me', 'user', 'Cá nhân']];
-  const goTab = (id) => { S.tab = id; if (S.active && innerWidth < 900) location.hash = ''; renderList(); renderTabs(); if (id === 'contacts') loadContacts(); };
+  const wide = () => innerWidth >= 900;
+  const goTab = (id) => {
+    const was = S.tab; S.tab = id; if (S.active && !wide()) location.hash = '';
+    renderList(); renderTabs(); if (id === 'contacts') loadContacts();
+    if (wide() && was === 'contacts' && id !== 'contacts') { if (S.active && convById(S.active)) showConv(S.active); else renderEmptyThread(); }
+  };
   const tabBtn = (id, icon, label) => h('button', { class: 'tab', 'data-tab': id, 'aria-label': label, title: label, onclick: () => goTab(id) }, ic(icon), h('span', { class: 'tab-lbl' }, label), h('b', { class: 'tab-badge', hidden: true }));
   const shell = h('div', { class: 'shell' },
     h('nav', { class: 'rail' },
@@ -236,6 +241,9 @@ export function startApp(api, root) {
     if (m.recalled_at) return who + 'Tin nhắn đã được thu hồi';
     if (m.type === 'image') return who + '[Hình ảnh]';
     if (m.type === 'sticker') return who + '[Sticker]';
+    if (m.type === 'poll') return who + '[Bình chọn] ' + (m.body || '');
+    if (m.type === 'reminder') return who + '[Nhắc hẹn] ' + (m.body || '');
+    if (m.type === 'note') return who + '[Ghi chú] ' + (m.body || '');
     if (m.type === 'file') return who + `[File] ${m.file_name || ''}`;
     if (m.type === 'voice') return who + '[Tin nhắn thoại]';
     if (m.type === 'system') return `${nameOf(m.sender_id)} ${m.body}`;
@@ -434,7 +442,13 @@ export function startApp(api, root) {
       h('div', { class: 'search-wrap' }, ic('search'), input, h('button', { class: 'btn sm primary find-btn', onclick: find }, 'Tìm')),
       results,
       h('div', { class: 'cnavs' }, nav('friends', 'user', 'Danh sách bạn bè'), nav('groups', 'users', 'Danh sách nhóm và cộng đồng'), nav('requests', 'userPlus', 'Lời mời kết bạn', incoming.length), nav('ginvites', 'contacts', 'Lời mời vào nhóm và cộng đồng')),
-      h('div', { class: 'scroll' }, content));
+      ...(wide() ? [] : [h('div', { class: 'scroll' }, content)]));
+    if (wide()) {
+      const [icn, ttl] = { friends: ['user', 'Danh sách bạn bè'], groups: ['users', 'Danh sách nhóm và cộng đồng'], requests: ['userPlus', 'Lời mời kết bạn'], ginvites: ['contacts', 'Lời mời vào nhóm và cộng đồng'] }[v];
+      const fa = document.activeElement?.id === 'friend-filter' ? document.activeElement.selectionStart : null;
+      threadEl.replaceChildren(h('div', { class: 'contacts-main' }, h('header', { class: 'cm-head' }, ic(icn), h('b', {}, ttl)), h('div', { class: 'cm-body' }, content)));
+      if (fa !== null) { const i = $('#friend-filter', threadEl); i?.focus(); i?.setSelectionRange(fa, fa); }
+    }
   }
   async function respond(id, accept) { try { await api.respondContact(id, accept); toast(accept ? 'Đã trở thành bạn bè' : 'Đã từ chối lời mời'); loadContacts(); } catch (e) { toast(e.message); } }
   async function chatWith(uid) { try { const id = await api.getOrCreateDirect(uid); await loadConvs(); S.tab = 'chats'; renderList(); const hc = convById(id); if (hc?.hidden && !S.unlocked.has(id)) return openHidden(hc); openConv(id); } catch (e) { toast(e.message); } }
@@ -571,11 +585,26 @@ export function startApp(api, root) {
     const [msgs, reads, pinned, starred] = await Promise.all([api.listMessages(id), api.reads(id), api.pinnedMessages(id).catch(() => []), api.starredIds(id).catch(() => [])]);
     if (S.active !== id) return;
     S.msgs.set(id, msgs); S.reads.set(id, reads); S.pinned.set(id, pinned); S.starred.set(id, new Set(starred));
-    await loadReactions(id);
+    await Promise.all([loadReactions(id), loadPolls(id)]);
     renderMessages(true); renderPinned();
     markSeen();
     c.unread = 0; if (c.marked_unread) setPrefs(c, { marked_unread: false });
     renderList(); renderBadges(); if (S.side) renderSide();
+  }
+  async function loadPolls(conv) {
+    const ids = (S.msgs.get(conv) || []).filter((m) => m.type === 'poll').map((m) => m.id);
+    if (!ids.length) return;
+    try {
+      const rows = await api.pollVotes(conv, ids); const map = new Map();
+      rows.forEach((r) => { if (!map.has(r.message_id)) map.set(r.message_id, new Map()); map.get(r.message_id).set(r.user_id, r.options || []); });
+      S.polls.set(conv, map);
+    } catch { /* bỏ qua */ }
+  }
+  function onPollVote(r) {
+    if (!S.polls.has(r.conversation_id)) S.polls.set(r.conversation_id, new Map());
+    const map = S.polls.get(r.conversation_id); if (!map.has(r.message_id)) map.set(r.message_id, new Map());
+    map.get(r.message_id).set(r.user_id, r.options || []);
+    if (S.active === r.conversation_id) renderMessages();
   }
   async function loadReactions(conv) {
     try {
@@ -695,11 +724,11 @@ export function startApp(api, root) {
     const pins = S.pinned.get(c.id) || [];
     if (!pins.length) { T.pinBar.hidden = true; return; }
     const top = pins[0];
-    const list = h('div', { class: 'pin-list', hidden: true }, ...pins.map((m) => h('div', { class: 'pin-row' }, h('button', { class: 'pin-main', onclick: () => jumpTo(m.id) }, ic('chat'), h('span', {}, h('b', {}, 'Tin nhắn'), h('span', { class: 'pin-txt' }, `${nameOf(m.sender_id)}: ${snippet(m)}`))), iconBtn('x', 'Bỏ ghim', () => api.pinMessage(m.id, false).then(() => loadPinned(c.id)).catch((e) => toast(viError(e))), 'sm unpin'))));
+    const list = h('div', { class: 'pin-list', hidden: true }, ...pins.map((m) => h('div', { class: 'pin-row' }, h('button', { class: 'pin-main', onclick: () => jumpTo(m.id) }, ic(pinKind(m)[0]), h('span', {}, h('b', {}, pinKind(m)[1]), h('span', { class: 'pin-txt' }, `${nameOf(m.sender_id)}: ${snippet(m)}`))), iconBtn('x', 'Bỏ ghim', () => api.pinMessage(m.id, false).then(() => loadPinned(c.id)).catch((e) => toast(viError(e))), 'sm unpin'))));
     T.pinBar.hidden = false;
     T.pinBar.replaceChildren(
       h('div', { class: 'pin-top' },
-        h('button', { class: 'pin-main', id: 'pin-jump', onclick: () => jumpTo(top.id) }, h('span', { class: 'pin-ic' }, ic('chat')), h('span', {}, h('b', {}, 'Tin nhắn'), h('span', { class: 'pin-txt' }, `${nameOf(top.sender_id)}: ${snippet(top)}`))),
+        h('button', { class: 'pin-main', id: 'pin-jump', onclick: () => jumpTo(top.id) }, h('span', { class: 'pin-ic' }, ic(pinKind(top)[0])), h('span', {}, h('b', {}, pinKind(top)[1]), h('span', { class: 'pin-txt' }, `${nameOf(top.sender_id)}: ${snippet(top)}`))),
         pins.length > 1 ? h('button', { class: 'pin-more', onclick: () => (list.hidden = !list.hidden) }, `+${pins.length - 1} ghim`, ic('down')) : null,
         iconBtn('x', 'Bỏ ghim', () => api.pinMessage(top.id, false).then(() => loadPinned(c.id)).catch((e) => toast(viError(e))), 'sm unpin')),
       list);
@@ -779,11 +808,125 @@ export function startApp(api, root) {
       ['alert', 'Đánh dấu tin quan trọng', () => setPrio('important'), '', T.prio === 'important'],
       ['alert', 'Đánh dấu tin khẩn cấp', () => setPrio('urgent'), 'danger', T.prio === 'urgent'],
       '-',
-      ['poll', 'Tạo bình chọn', () => toast('Bình chọn sẽ có ở bản sau')],
-      ['clock', 'Tạo nhắc hẹn', () => toast('Nhắc hẹn sẽ có ở bản sau')],
-      ['note', 'Tạo ghi chú', () => toast('Ghi chú nhóm sẽ có ở bản sau')],
+      ['poll', 'Tạo bình chọn', openPollForm],
+      ['clock', 'Tạo nhắc hẹn', openReminderForm],
+      ['note', 'Tạo ghi chú', openNoteForm],
       ['mic', 'Ghi âm tin nhắn thoại', startRecord],
     ]);
+  }
+  // ───── bình chọn / nhắc hẹn / ghi chú ─────
+  function openPollForm() {
+    const conv = S.active;
+    const q = h('input', { class: 'input', id: 'poll-q', maxlength: 200, placeholder: 'Đặt câu hỏi bình chọn' });
+    const list = h('div', { class: 'poll-opts' });
+    const addOpt = (v = '') => { if (list.children.length >= 10) return toast('Tối đa 10 phương án'); const row = h('div', { class: 'poll-opt-row' }, h('input', { class: 'input poll-opt', maxlength: 100, placeholder: `Phương án ${list.children.length + 1}`, value: v }), iconBtn('x', 'Xoá phương án', () => { if (list.children.length > 2) row.remove(); }, 'sm')); list.append(row); };
+    addOpt(); addOpt();
+    const multi = h('input', { type: 'checkbox', id: 'poll-multi' });
+    modal('Tạo bình chọn', h('div', { class: 'poll-form' }, h('div', { class: 'lbl' }, 'Chủ đề'), q, h('div', { class: 'lbl' }, 'Các phương án'), list,
+      h('button', { class: 'link', type: 'button', id: 'poll-add', onclick: () => addOpt() }, '+ Thêm phương án'),
+      h('label', { class: 'row gap' }, multi, 'Cho phép chọn nhiều phương án')), (close) => [
+      h('button', { class: 'btn', onclick: close }, 'Huỷ'),
+      h('button', { class: 'btn primary', id: 'poll-create', onclick: async (e) => {
+        const question = q.value.trim(); const options = [...list.querySelectorAll('.poll-opt')].map((i) => i.value.trim()).filter(Boolean);
+        if (!question) return toast('Nhập chủ đề bình chọn');
+        if (options.length < 2) return toast('Cần ít nhất 2 phương án');
+        if (new Set(options).size !== options.length) return toast('Các phương án không được trùng nhau');
+        e.target.disabled = true;
+        try { onMessage(await api.sendMessage(conv, { type: 'poll', body: question, meta: { options, multi: multi.checked } })); close(); } catch (er) { toast('Không tạo được bình chọn: ' + viError(er)); e.target.disabled = false; }
+      } }, 'Tạo bình chọn')]);
+    setTimeout(() => q.focus(), 50);
+  }
+  const pinKind = (m) => ({ note: ['note', 'Ghi chú'], poll: ['poll', 'Bình chọn'], reminder: ['clock', 'Nhắc hẹn'] }[m.type] || ['chat', 'Tin nhắn']);
+  const pad2 = (n) => String(n).padStart(2, '0');
+  const localInput = (d) => `${d.getFullYear()}-${pad2(d.getMonth() + 1)}-${pad2(d.getDate())}T${pad2(d.getHours())}:${pad2(d.getMinutes())}`;
+  function openReminderForm() {
+    const conv = S.active;
+    const t = h('input', { class: 'input', id: 'rem-title', maxlength: 200, placeholder: 'Nội dung nhắc hẹn (VD: Họp duyệt phương án)' });
+    const def = new Date(Date.now() + 3600e3); def.setMinutes(0, 0, 0);
+    const at = h('input', { class: 'input', id: 'rem-at', type: 'datetime-local', value: localInput(def) });
+    modal('Tạo nhắc hẹn', h('div', { class: 'poll-form' }, h('div', { class: 'lbl' }, 'Nội dung'), t, h('div', { class: 'lbl' }, 'Thời gian'), at,
+      h('p', { class: 'muted sm' }, 'Mọi người trong trò chuyện sẽ được nhắc khi đang mở PiChat. Bấm "Thêm vào lịch" trên thẻ nhắc hẹn để điện thoại tự nhắc cả khi đóng app.')), (close) => [
+      h('button', { class: 'btn', onclick: close }, 'Huỷ'),
+      h('button', { class: 'btn primary', id: 'rem-create', onclick: async (e) => {
+        const title = t.value.trim(); const d = new Date(at.value);
+        if (!title) return toast('Nhập nội dung nhắc hẹn');
+        if (isNaN(d)) return toast('Chọn thời gian');
+        if (d.getTime() < Date.now() - 60e3) return toast('Thời gian nhắc phải ở tương lai');
+        e.target.disabled = true;
+        try { onMessage(await api.sendMessage(conv, { type: 'reminder', body: title, meta: { at: d.toISOString() } })); close(); } catch (er) { toast('Không tạo được nhắc hẹn: ' + viError(er)); e.target.disabled = false; }
+      } }, 'Tạo nhắc hẹn')]);
+    setTimeout(() => t.focus(), 50);
+  }
+  function openNoteForm() {
+    const conv = S.active;
+    const t = h('textarea', { class: 'input', id: 'note-body', rows: 5, maxlength: 2000, placeholder: 'Nội dung ghi chú (VD: thông tin dự án, địa chỉ công trình, mật khẩu wifi…)' });
+    const pin = h('input', { type: 'checkbox', id: 'note-pin', checked: true });
+    modal('Tạo ghi chú', h('div', { class: 'poll-form' }, t, h('label', { class: 'row gap' }, pin, 'Ghim lên đầu trò chuyện')), (close) => [
+      h('button', { class: 'btn', onclick: close }, 'Huỷ'),
+      h('button', { class: 'btn primary', id: 'note-create', onclick: async (e) => {
+        const body = t.value.trim(); if (!body) return toast('Nhập nội dung ghi chú');
+        e.target.disabled = true;
+        try {
+          const m = await api.sendMessage(conv, { type: 'note', body }); onMessage(m); close();
+          if (pin.checked) { await api.pinMessage(m.id, true).catch(() => {}); loadPinned(conv); }
+        } catch (er) { toast('Không tạo được ghi chú: ' + viError(er)); e.target.disabled = false; }
+      } }, 'Tạo ghi chú')]);
+    setTimeout(() => t.focus(), 50);
+  }
+  const fmtWhen = (iso) => { const d = new Date(iso); return `${pad2(d.getHours())}:${pad2(d.getMinutes())} ${['CN', 'T2', 'T3', 'T4', 'T5', 'T6', 'T7'][d.getDay()]}, ${pad2(d.getDate())}/${pad2(d.getMonth() + 1)}/${d.getFullYear()}`; };
+  function downloadIcs(m) {
+    const d = new Date(m.meta.at); const z = (x) => x.toISOString().replace(/[-:]/g, '').replace(/\.\d{3}/, '');
+    const end = new Date(d.getTime() + 30 * 60e3);
+    const txt = ['BEGIN:VCALENDAR', 'VERSION:2.0', 'PRODID:-//PiChat//VI', 'BEGIN:VEVENT', `UID:${m.id}@pichat`, `DTSTAMP:${z(new Date())}`, `DTSTART:${z(d)}`, `DTEND:${z(end)}`,
+      `SUMMARY:${(m.body || 'Nhắc hẹn').replace(/[\n,;]/g, ' ')}`, 'DESCRIPTION:Nhắc hẹn từ PiChat', 'BEGIN:VALARM', 'TRIGGER:-PT0M', 'ACTION:DISPLAY', 'DESCRIPTION:Nhắc hẹn', 'END:VALARM', 'END:VEVENT', 'END:VCALENDAR'].join('\r\n');
+    const a = h('a', { href: URL.createObjectURL(new Blob([txt], { type: 'text/calendar' })), download: 'nhac-hen.ics' }); document.body.append(a); a.click(); a.remove();
+  }
+  function pollCard(m) {
+    const opts = m.meta?.options || []; const votes = S.polls.get(m.conversation_id)?.get(m.id) || new Map();
+    const counts = opts.map(() => []); votes.forEach((arr, u) => arr.forEach((i) => counts[i]?.push(u)));
+    const voters = [...votes.values()].filter((a) => a.length).length;
+    const mineSel = new Set(votes.get(S.me.id) || []); const closed = !!m.meta?.closed;
+    const max = Math.max(1, ...counts.map((c) => c.length));
+    const vote = async (i) => {
+      if (closed) return toast('Bình chọn đã khoá');
+      let next = m.meta?.multi ? (mineSel.has(i) ? [...mineSel].filter((x) => x !== i) : [...mineSel, i]) : (mineSel.has(i) ? [] : [i]);
+      onPollVote({ message_id: m.id, conversation_id: m.conversation_id, user_id: S.me.id, options: next });
+      try { await api.votePoll(m.id, next); } catch (e) { toast(/closed/.test(e.message) ? 'Bình chọn đã khoá' : viError(e)); loadPolls(m.conversation_id).then(renderMessages); }
+    };
+    return h('div', { class: 'tc-card poll-card' + (closed ? ' closed' : '') },
+      h('div', { class: 'tc-head' }, ic('poll'), h('span', {}, 'Bình chọn'), closed ? h('b', { class: 'tc-tag' }, 'Đã khoá') : null),
+      h('b', { class: 'tc-title' }, m.body || ''),
+      h('div', { class: 'muted sm' }, (m.meta?.multi ? 'Chọn nhiều phương án' : 'Chọn 1 phương án') + ` · ${voters} người đã bình chọn`),
+      ...opts.map((o, i) => h('button', { class: 'poll-opt-btn' + (mineSel.has(i) ? ' on' : ''), 'data-opt': i, disabled: closed, onclick: () => vote(i) },
+        h('span', { class: 'po-bar', style: `width:${Math.round((counts[i].length / max) * 100)}%` }),
+        h('span', { class: 'po-check' }, mineSel.has(i) ? ic('check') : null), h('span', { class: 'po-txt' }, o),
+        h('span', { class: 'po-n', title: counts[i].map((u) => profileOf(u)?.display_name || '').join(', ') }, String(counts[i].length)))));
+  }
+  function reminderCard(m) {
+    const at = m.meta?.at; const past = at && new Date(at) < new Date();
+    return h('div', { class: 'tc-card rem-card' + (past ? ' past' : '') },
+      h('div', { class: 'tc-head' }, ic('clock'), h('span', {}, 'Nhắc hẹn'), past ? h('b', { class: 'tc-tag' }, 'Đã đến giờ') : null),
+      h('b', { class: 'tc-title' }, m.body || ''),
+      h('div', { class: 'rem-when' }, at ? fmtWhen(at) : ''),
+      h('button', { class: 'btn sm rem-ics', onclick: () => downloadIcs(m) }, ic('calendar'), 'Thêm vào lịch'));
+  }
+  function noteCard(m) {
+    return h('div', { class: 'tc-card note-card' }, h('div', { class: 'tc-head' }, ic('note'), h('span', {}, 'Ghi chú')), h('div', { class: 'note-body', html: linkify(m.body || '') }));
+  }
+  // nhắc khi đến giờ (app đang mở)
+  const FIRED = 'pichat-reminders-fired';
+  function checkReminders() {
+    let fired; try { fired = new Set(JSON.parse(localStorage.getItem(FIRED) || '[]')); } catch { fired = new Set(); }
+    const now = Date.now(); let changed = false;
+    for (const list of S.msgs.values()) for (const m of list) {
+      if (m.type !== 'reminder' || m.recalled_at || !m.meta?.at || fired.has(m.id)) continue;
+      const t = new Date(m.meta.at).getTime(); if (t > now || now - t > 15 * 60e3) continue;
+      fired.add(m.id); changed = true;
+      const c = convById(m.conversation_id); const txt = `⏰ Nhắc hẹn: ${m.body}`;
+      toast(txt, { onClick: () => c && openConv(c.id) });
+      try { if (document.visibilityState !== 'visible' && Notification.permission === 'granted') new Notification('PiChat — Nhắc hẹn', { body: m.body + (c ? ' · ' + convTitle(c) : ''), icon: 'icons/icon-192.png', tag: 'rem-' + m.id }); } catch { /* bỏ qua */ }
+    }
+    if (changed) localStorage.setItem(FIRED, JSON.stringify([...fired].slice(-300)));
   }
   function sendContactCard() {
     const pick = friendPicker([], true);
@@ -812,7 +955,7 @@ export function startApp(api, root) {
     T.replyBar.replaceChildren(h('div', { class: 'reply-quote' }, h('div', { class: 'reply-txt' }, h('b', {}, ic('reply'), ' Trả lời ', nameOf(m.sender_id)), h('span', {}, snippet(m)))), iconBtn('x', 'Huỷ trả lời', () => setReply(null)));
     T.input.focus();
   }
-  const snippet = (m) => (m.recalled_at ? 'Tin nhắn đã thu hồi' : m.type === 'image' ? '[Hình ảnh]' : m.type === 'sticker' ? '[Sticker]' : m.type === 'file' ? `[File] ${m.attachment?.name}` : m.type === 'voice' ? '[Tin nhắn thoại]' : m.type === 'call_log' ? '[Cuộc gọi]' : (m.body || '').slice(0, 120));
+  const snippet = (m) => (m.recalled_at ? 'Tin nhắn đã thu hồi' : m.type === 'image' ? '[Hình ảnh]' : m.type === 'sticker' ? '[Sticker]' : m.type === 'file' ? `[File] ${m.attachment?.name}` : m.type === 'voice' ? '[Tin nhắn thoại]' : m.type === 'call_log' ? '[Cuộc gọi]' : m.type === 'poll' ? '[Bình chọn] ' + (m.body || '') : m.type === 'reminder' ? '[Nhắc hẹn] ' + (m.body || '') : m.type === 'note' ? '[Ghi chú] ' + (m.body || '').slice(0, 100) : (m.body || '').slice(0, 120));
 
   async function sendText() {
     const text = T.input.value.trim(); if (!text || !S.active) return;
@@ -977,6 +1120,9 @@ export function startApp(api, root) {
       for (const x of m.meta?.mentions || []) { const tok = esc('@' + x.name); html = html.split(tok).join(`<span class="mention${x.id === S.me.id || x.id === 'all' ? ' me' : ''}" data-uid="${esc(x.id)}">${tok}</span>`); }
       return h('div', { class: 'text' + (emojiOnly ? ' big-emoji' : ''), html });
     }
+    if (m.type === 'poll') return pollCard(m);
+    if (m.type === 'reminder') return reminderCard(m);
+    if (m.type === 'note') return noteCard(m);
     if (m.type === 'sticker') return h('img', { class: 'sticker-img', src: stickerUrl(m.meta?.sticker || 'pi/hi'), alt: stickerName(m.meta?.sticker), title: stickerName(m.meta?.sticker), width: 130, height: 130 });
     if (m.type === 'image') {
       const a = m.attachment || {};
@@ -1032,13 +1178,14 @@ export function startApp(api, root) {
     const reacts = live && m.type !== 'system' ? h('div', { class: 'menu-reacts' }, ...REACTS.map((x) => h('button', { class: 'react-opt', 'data-emoji': x, onclick: () => { document.querySelector('.ctx-menu')?.remove(); document.querySelector('.sheet-bg')?.remove(); react(m, x); } }, x))) : null;
     popMenu(e.currentTarget || e, [
       live && m.type !== 'call_log' ? ['reply', 'Trả lời', () => setReply(m)] : null,
-      live && m.type !== 'call_log' ? ['forward', 'Chuyển tiếp', () => openForward(m)] : null,
-      live && m.type === 'text' ? ['copy', 'Sao chép', async () => toast((await copyText(m.body || '')) ? 'Đã sao chép' : 'Không sao chép được')] : null,
+      live && !['call_log', 'poll'].includes(m.type) ? ['forward', 'Chuyển tiếp', () => openForward(m)] : null,
+      live && m.type === 'poll' && mine && !m.meta?.closed ? ['lock', 'Khoá bình chọn', () => api.closePoll(m.id).then(() => toast('Đã khoá bình chọn')).catch((er) => toast(viError(er)))] : null,
+      live && ['text', 'note'].includes(m.type) ? ['copy', 'Sao chép', async () => toast((await copyText(m.body || '')) ? 'Đã sao chép' : 'Không sao chép được')] : null,
       live && m.type === 'image' ? ['copy', 'Sao chép ảnh (tải về)', () => download(m.attachment)] : null,
       live && !['call_log'].includes(m.type) ? ['pin', m.pinned_at ? 'Bỏ ghim tin nhắn' : 'Ghim tin nhắn', () => api.pinMessage(m.id, !m.pinned_at).then(() => { toast(m.pinned_at ? 'Đã bỏ ghim' : 'Đã ghim tin nhắn'); loadPinned(m.conversation_id); }).catch((er) => toast(viError(er)))] : null,
       live ? [starred ? 'starFill' : 'star', starred ? 'Bỏ đánh dấu tin nhắn' : 'Đánh dấu tin quan trọng', () => starMsg(m, !starred)] : null,
       '-',
-      mine && live && ['text', 'image', 'file', 'voice', 'sticker'].includes(m.type) ? ['undo', 'Thu hồi', async () => { try { await api.recall(m.id); } catch (er) { toast(viError(er)); } }, 'danger'] : null,
+      mine && live && ['text', 'image', 'file', 'voice', 'sticker', 'poll', 'reminder', 'note'].includes(m.type) ? ['undo', 'Thu hồi', async () => { try { await api.recall(m.id); } catch (er) { toast(viError(er)); } }, 'danger'] : null,
       ['trash', 'Xoá chỉ ở phía tôi', () => hideMsg(m), 'danger'],
     ], { header: reacts, cls: 'msg-menu' });
   }
@@ -1142,7 +1289,7 @@ export function startApp(api, root) {
     if (S.tab === 'chats' && !S.filter) renderChats();
   }
 
-  unsub.push(api.on('message', onMessage), api.on('message:update', onMessageUpdate), api.on('reads', onReads), api.on('typing', onTyping), api.on('reaction', onReaction),
+  unsub.push(api.on('message', onMessage), api.on('message:update', onMessageUpdate), api.on('reads', onReads), api.on('typing', onTyping), api.on('reaction', onReaction), api.on('pollvote', onPollVote),
     api.on('call', (row) => { calls.onCallRow(row); }),
     api.on('contacts', () => loadContacts()),
     api.on('conversations', reloadConvs),
@@ -1158,6 +1305,7 @@ export function startApp(api, root) {
   document.addEventListener('visibilitychange', onVis);
   const onDocClick = (e) => { if (T.panel && !T.panel.hidden && !e.target.closest('.sticker-panel, .tool-sticker, .emoji-btn, .panel-btn')) T.panel.hidden = true; };
   document.addEventListener('pointerdown', onDocClick);
+  const remTimer = setInterval(checkReminders, 15000); setTimeout(checkReminders, 3000);
   const clock = setInterval(() => { if (S.tab === 'chats' && !S.filter && !document.querySelector('.ctx-menu')) renderChats(); }, 60000);
 
   (async () => {
@@ -1170,7 +1318,7 @@ export function startApp(api, root) {
     document.body.classList.add('ready');
   })().catch((e) => toast('Lỗi tải dữ liệu: ' + e.message));
 
-  return { destroy() { unsub.forEach((f) => f()); clearInterval(clock); removeEventListener('hashchange', route); document.removeEventListener('visibilitychange', onVis); document.removeEventListener('pointerdown', onDocClick); S.typingCh?.close(); calls.hangup(); document.body.classList.remove('in-thread', 'ready'); } };
+  return { destroy() { unsub.forEach((f) => f()); clearInterval(clock); clearInterval(remTimer); removeEventListener('hashchange', route); document.removeEventListener('visibilitychange', onVis); document.removeEventListener('pointerdown', onDocClick); S.typingCh?.close(); calls.hangup(); document.body.classList.remove('in-thread', 'ready'); } };
 }
 
 // ───────────────────────── ảnh ─────────────────────────

@@ -405,6 +405,44 @@ try {
     await A2.waitForFunction(() => document.documentElement.dataset.theme === 'dark');
     await A2.evaluate(() => document.querySelector('.modal-bg')?.remove());
   });
+  await step('zalo: bình chọn trong nhóm — B bầu, A thấy kết quả realtime; nhắc hẹn; ghi chú tự ghim', async () => {
+    await clickConv(A2, 'Dự án Nhà phố Q7'); await clickConv(B2, 'Dự án Nhà phố Q7');
+    await A2.waitForSelector('.composer-input');
+    const more = async (label) => { await A2.click('.tool-more'); await clickItem(A2, label); };
+    await more('Tạo bình chọn');
+    await A2.waitForSelector('#poll-q'); await A2.type('#poll-q', 'Chốt lịch họp tuần này?');
+    const ins = await A2.$$('.poll-opt'); await ins[0].type('Thứ 3'); await ins[1].type('Thứ 5');
+    await A2.click('#poll-add'); await (await A2.$$('.poll-opt'))[2].type('Thứ 7');
+    await A2.click('#poll-create');
+    await B2.waitForSelector('.poll-card .poll-opt-btn[data-opt="1"]');
+    await B2.click('.poll-card .poll-opt-btn[data-opt="1"]');
+    await A2.waitForFunction(() => document.querySelector('.poll-card .poll-opt-btn[data-opt="1"] .po-n')?.textContent === '1' && /1 người đã bình chọn/.test(document.querySelector('.poll-card').textContent));
+    await B2.click('.poll-card .poll-opt-btn[data-opt="2"]'); // chọn 1 → đổi phương án
+    await A2.waitForFunction(() => document.querySelector('.poll-card .poll-opt-btn[data-opt="2"] .po-n')?.textContent === '1' && document.querySelector('.poll-card .poll-opt-btn[data-opt="1"] .po-n')?.textContent === '0');
+    await more('Tạo nhắc hẹn');
+    await A2.waitForSelector('#rem-title'); await A2.type('#rem-title', 'Họp duyệt phương án mặt tiền');
+    await A2.click('#rem-create');
+    await B2.waitForSelector('.rem-card .rem-ics');
+    await more('Tạo ghi chú');
+    await A2.waitForSelector('#note-body'); await A2.type('#note-body', 'Địa chỉ công trình: 12 Nguyễn Văn Linh, Q7');
+    await A2.click('#note-create');
+    await B2.waitForSelector('.note-card');
+    await B2.waitForFunction(() => { const b = document.querySelector('.pin-banner'); return b && !b.hidden && b.textContent.includes('Ghi chú') && b.textContent.includes('Nguyễn Văn Linh'); });
+    await openMenu(A2, '.msg.mine', 'Chốt lịch họp'); await clickItem(A2, 'Khoá bình chọn');
+    await B2.waitForFunction(() => document.querySelector('.poll-card.closed .poll-opt-btn:disabled'));
+    await sleep(300); await shot(A2, '11-zalo-tools.png');
+  });
+  await step('zalo: Danh bạ desktop hiện ở khung chính (danh sách bạn bè, nhóm, lời mời)', async () => {
+    await A2.click('.rail .tab[data-tab="contacts"]');
+    await waitText(A2, '.contacts-main .cm-head', 'Danh sách bạn bè');
+    await waitText(A2, '.contacts-main .section h2', 'Bạn bè (');
+    await A2.click('.cnav[data-cview="groups"]');
+    await waitText(A2, '.contacts-main .section', 'Dự án Nhà phố Q7');
+    await sleep(200); await shot(A2, '12-zalo-contacts.png');
+    await A2.click('.rail .tab[data-tab="chats"]');
+    await A2.waitForFunction(() => !document.querySelector('.contacts-main'));
+    await A2.click('.cnav[data-cview="friends"]').catch(() => {});
+  });
   let qaDesk;
   await step('desktop: gọi video WebRTC 1-1 kết nối thành công', async () => {
     await clickConv(A2, 'Minh Thư'); await clickConv(B2, 'Anh Giáp');

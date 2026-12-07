@@ -57,6 +57,10 @@ cd web && npm run build:qa && cd ../qa && npm install && npm run e2e   # cần g
     `user_pins` (không cấp quyền; chỉ qua RPC), RPC `react_message`, `pin_message`, `set/verify/reset_hidden_pin`, `get_or_create_self`; RLS test `tests/` (24 test).
   - v0.5.1: @nhắc tên gõ được cả họ tên có dấu cách, mở lại hội thoại đang mở không bị trắng, link `#/c/<id>` của trò chuyện ẩn vẫn đòi PIN, nhắn từ Danh bạ tới người đang ẩn cũng đòi PIN.
     Kiểm tra trang thật: `PICHAT_ENV=... node qa/live-zalo.mjs` (3 user tạm, tự dọn).
+  - v0.5.2: menu "…" → **Tạo bình chọn** (2–10 phương án, chọn 1 hoặc nhiều, kết quả realtime, người tạo khoá được), **Tạo nhắc hẹn** (thẻ có giờ,
+    nhắc bằng toast/thông báo khi app đang mở, nút "Thêm vào lịch" tải file .ics để điện thoại tự nhắc cả khi đóng app), **Tạo ghi chú** (tự ghim lên đầu).
+    Danh bạ trên máy tính hiện ở khung chính như Zalo PC. Migration `007_tools.sql`: bảng `poll_votes` (chỉ thành viên đọc, ghi qua RPC `vote_poll`),
+    `close_poll`, kiểm tra dữ liệu bình chọn/nhắc hẹn/ghi chú trong policy chèn tin; RLS test 26.
 - **Logo:** `python3 web/scripts/gen-icons.py <logo.png>` sinh favicon/apple-touch/PWA/maskable và cập nhật theme-color.
 
 ## Còn thiếu (cần chủ dự án)
@@ -69,6 +73,6 @@ cd web && npm run build:qa && cd ../qa && npm install && npm run e2e   # cần g
 
 ## Giai đoạn 2
 Web Push khi app đóng (Edge Function + VAPID), gọi nhóm (SFU: LiveKit/Cloudflare Calls), chỉnh sửa tin, chặn người dùng từ giao diện,
-GIF (cần khoá GIPHY/Tenor), bình chọn / nhắc hẹn / ghi chú nhóm, tiếng Anh, đồng bộ danh bạ điện thoại.
+GIF (cần khoá GIPHY/Tenor), nhắc hẹn bằng thông báo đẩy khi đóng app (cần Web Push), tiếng Anh, đồng bộ danh bạ điện thoại.
 
 > Lưu ý TURN: thông tin TURN nằm trong bundle công khai — dùng khoá TURN có hạn mức/ngắn hạn (Metered/Cloudflare cấp API tạo credential tạm) khi có nhiều người dùng.
