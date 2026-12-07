@@ -30,7 +30,7 @@ const cut = (s: string, n = 140) => (s.length > n ? s.slice(0, n - 1) + '…' : 
 async function sendTo(userIds: string[], build: (uid: string) => Payload | null, ttl: number, urgency: 'high' | 'normal') {
   const out = { recipients: 0, sent: 0, failed: 0, removed: 0, errors: [] as string[] };
   if (!userIds.length) return out;
-  const { data: subs } = await db.from('push_subscriptions').select('id,user_id,endpoint,p256dh,auth').in('user_id', userIds);
+  const { data: subs } = await db.from('push_subscriptions').select('id,user_id,endpoint,p256dh,auth,created_at,last_ok_at').in('user_id', userIds);
   const jobs: Promise<void>[] = [];
   const seen = new Set<string>();
   for (const s of subs ?? []) {
@@ -40,7 +40,9 @@ async function sendTo(userIds: string[], build: (uid: string) => Payload | null,
       .then(async () => { out.sent++; await db.from('push_subscriptions').update({ last_ok_at: new Date().toISOString() }).eq('id', s.id); })
       .catch(async (e: any) => {
         const code = e?.statusCode;
-        if (code === 404 || code === 410) { out.removed++; await db.from('push_subscriptions').delete().eq('id', s.id); }
+        // 410 = thiết bị đã huỷ đăng ký → xoá. 404 có thể xảy ra vài phút đầu sau khi đăng ký (FCM chưa đồng bộ) → chỉ xoá khi đăng ký đã cũ
+        const young = !s.last_ok_at && Date.now() - new Date(s.created_at).getTime() < 15 * 60e3;
+        if (code === 410 || (code === 404 && !young)) { out.removed++; await db.from('push_subscriptions').delete().eq('id', s.id); }
         else { out.failed++; out.errors.push(`${code ?? ''} ${String(e?.body ?? e?.message ?? e).slice(0, 120)}`); }
       }));
   }

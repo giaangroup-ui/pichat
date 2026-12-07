@@ -20,6 +20,7 @@ Demo dùng localStorage + BroadcastChannel giữa các tab; mật khẩu demo `p
 ```bash
 cd tests && npm install && npm test          # RLS (PGlite)
 cd web && npm run build:qa && cd ../qa && npm install && npm run e2e   # cần google-chrome; coturn (turnserver) nếu Chrome chặn UDP
+PICHAT_ENV=/đường/dẫn/env node qa/live-push.mjs   # thông báo đẩy thật trên trang live (user tạm, tự dọn)
 ```
 
 ## Đang chạy (go-live 01/12/2026)
@@ -61,6 +62,15 @@ cd web && npm run build:qa && cd ../qa && npm install && npm run e2e   # cần g
     nhắc bằng toast/thông báo khi app đang mở, nút "Thêm vào lịch" tải file .ics để điện thoại tự nhắc cả khi đóng app), **Tạo ghi chú** (tự ghim lên đầu).
     Danh bạ trên máy tính hiện ở khung chính như Zalo PC. Migration `007_tools.sql`: bảng `poll_votes` (chỉ thành viên đọc, ghi qua RPC `vote_poll`),
     `close_poll`, kiểm tra dữ liệu bình chọn/nhắc hẹn/ghi chú trong policy chèn tin; RLS test 26.
+  - v0.6.0: **Thông báo tin nhắn kiểu Zalo/Messenger.** Web Push thật (VAPID) tới Android Chrome, Chrome/Edge máy tính, iPhone/iPad iOS 16.4+ khi đã
+    "Thêm vào MH chính". Migration `008_push.sql`: `push_subscriptions` (mỗi người chỉ thấy/xoá thiết bị của mình, ghi qua RPC `register_push`, tối đa 10 máy),
+    `notification_settings` (bật/tắt, hiện nội dung, nhóm, âm thanh, cuộc gọi — đồng bộ theo tài khoản), trigger `pichat_push_hook` gọi Edge Function
+    `supabase/functions/pichat-push` qua pg_net (secret lưu ở bảng `pichat_private_config` không ai đọc được qua API). Function bỏ qua người gửi, hội thoại đang
+    tắt thông báo (trừ khi bị @nhắc), tin thu hồi; ẩn nội dung → "Bạn có tin nhắn mới"; ảnh/sticker → [Hình ảnh]/[Sticker]; tự xoá thiết bị hết hạn (410).
+    Cuộc gọi đến → "Cuộc gọi đến từ X". Trong app: banner + âm thanh + số chưa đọc trên tiêu đề/biểu tượng app; không bật popup cho chat đang mở.
+    Secrets function: `PICHAT_VAPID_PUBLIC_KEY`, `PICHAT_VAPID_PRIVATE_KEY`, `PICHAT_PUSH_WEBHOOK_SECRET` (khoá riêng chỉ ở Supabase secrets, không có trong git).
+    Deploy: `supabase functions deploy pichat-push --project-ref fkccxzworbmxonqtqnnl --use-api --no-verify-jwt`. Test thật: `qa/live-push.mjs`.
+    **Trên điện thoại:** Cài đặt → Thông báo → "Bật thông báo trên thiết bị này" → Cho phép. iPhone: Safari → Chia sẻ → Thêm vào MH chính → mở PiChat từ màn hình chính rồi bật.
 - **Logo:** `python3 web/scripts/gen-icons.py <logo.png>` sinh favicon/apple-touch/PWA/maskable và cập nhật theme-color.
 
 ## Còn thiếu (cần chủ dự án)
@@ -72,7 +82,7 @@ cd web && npm run build:qa && cd ../qa && npm install && npm run e2e   # cần g
 4. Realtime "chỉ kênh private": app đã dùng kênh private cho gõ phím/cuộc gọi/online; danh sách tin dùng postgres_changes (đã lọc RLS). Không bật tuỳ chọn "Private only" trong Dashboard nếu chưa chuyển kênh `db-*` sang private.
 
 ## Giai đoạn 2
-Web Push khi app đóng (Edge Function + VAPID), gọi nhóm (SFU: LiveKit/Cloudflare Calls), chỉnh sửa tin, chặn người dùng từ giao diện,
-GIF (cần khoá GIPHY/Tenor), nhắc hẹn bằng thông báo đẩy khi đóng app (cần Web Push), tiếng Anh, đồng bộ danh bạ điện thoại.
+Gọi nhóm (SFU: LiveKit/Cloudflare Calls), chỉnh sửa tin, chặn người dùng từ giao diện,
+GIF (cần khoá GIPHY/Tenor), nhắc hẹn bằng thông báo đẩy khi đóng app (cần pg_cron), tiếng Anh, đồng bộ danh bạ điện thoại.
 
 > Lưu ý TURN: thông tin TURN nằm trong bundle công khai — dùng khoá TURN có hạn mức/ngắn hạn (Metered/Cloudflare cấp API tạo credential tạm) khi có nhiều người dùng.

@@ -420,21 +420,28 @@ export function startApp(api, root) {
     const outgoing = S.contacts.filter((c) => c.status === 'pending' && !c.incoming);
     const groups = S.convs.filter((c) => c.type === 'group' && listed(c));
     const results = h('div', { class: 'find-results', id: 'find-results' });
-    const input = h('input', { id: 'find-input', class: 'search', type: 'search', placeholder: 'Gmail, số điện thoại hoặc @tên', 'aria-label': 'Tìm bạn', enterkeyhint: 'search', onkeydown: (e) => e.key === 'Enter' && find() });
+    const input = h('input', { id: 'find-input', class: 'search', type: 'search', placeholder: 'Gmail, số điện thoại hoặc @tên', 'aria-label': 'Tìm bạn', enterkeyhint: 'search', value: S.find?.q || '', oninput: (e) => { if (S.find) S.find.q = e.target.value; }, onkeydown: (e) => e.key === 'Enter' && find() });
+    // kết quả tìm giữ qua các lần vẽ lại danh bạ (presence/realtime có thể vẽ lại giữa lúc đang tìm)
+    const drawFind = () => {
+      const el = document.getElementById('find-results') || results; const f = S.find;
+      if (!f || f.rows === undefined && !f.busy && !f.err) return el.replaceChildren();
+      if (f.busy) return el.replaceChildren(h('div', { class: 'muted pad' }, 'Đang tìm…'));
+      if (f.err) return el.replaceChildren(h('div', { class: 'muted pad' }, f.err));
+      el.replaceChildren(...(f.rows.length ? f.rows.map((p) => {
+        const rel = S.contacts.find((c) => c.profile?.id === p.id);
+        const action = rel?.status === 'accepted' ? h('button', { class: 'btn sm', onclick: () => chatWith(p.id) }, 'Nhắn tin')
+          : rel?.status === 'pending' ? (rel.incoming ? h('button', { class: 'btn sm primary', onclick: () => respond(rel.id, true) }, 'Đồng ý') : h('span', { class: 'muted sm' }, 'Đã gửi lời mời'))
+          : h('button', { class: 'btn sm primary', onclick: async (e) => { e.target.disabled = true; try { await api.requestContact(p.id); toast('Đã gửi lời mời kết bạn'); loadContacts(); } catch (er) { toast(er.message); e.target.disabled = false; } } }, 'Kết bạn');
+        return h('div', { class: 'person' }, avatar(p, 44), h('div', { class: 'person-main' }, h('b', {}, p.display_name), h('span', { class: 'muted' }, '@' + p.username)), h('div', { class: 'person-act' }, iconBtn('chat', 'Nhắn tin', () => chatWith(p.id)), action));
+      }) : [h('div', { class: 'muted pad' }, 'Không tìm thấy người dùng. Hãy nhập đúng Gmail, số điện thoại hoặc @tên người dùng.')]));
+    };
     async function find() {
       const q = input.value.trim(); if (q.length < 3) return toast('Nhập ít nhất 3 ký tự');
-      results.replaceChildren(h('div', { class: 'muted pad' }, 'Đang tìm…'));
-      try {
-        const rows = await api.findUsers(q);
-        results.replaceChildren(...(rows.length ? rows.map((p) => {
-          const rel = S.contacts.find((c) => c.profile?.id === p.id);
-          const action = rel?.status === 'accepted' ? h('button', { class: 'btn sm', onclick: () => chatWith(p.id) }, 'Nhắn tin')
-            : rel?.status === 'pending' ? (rel.incoming ? h('button', { class: 'btn sm primary', onclick: () => respond(rel.id, true) }, 'Đồng ý') : h('span', { class: 'muted sm' }, 'Đã gửi lời mời'))
-            : h('button', { class: 'btn sm primary', onclick: async (e) => { e.target.disabled = true; try { await api.requestContact(p.id); toast('Đã gửi lời mời kết bạn'); loadContacts(); } catch (er) { toast(er.message); e.target.disabled = false; } } }, 'Kết bạn');
-          return h('div', { class: 'person' }, avatar(p, 44), h('div', { class: 'person-main' }, h('b', {}, p.display_name), h('span', { class: 'muted' }, '@' + p.username)), h('div', { class: 'person-act' }, iconBtn('chat', 'Nhắn tin', () => chatWith(p.id)), action));
-        }) : [h('div', { class: 'muted pad' }, 'Không tìm thấy người dùng. Hãy nhập đúng Gmail, số điện thoại hoặc @tên người dùng.')]));
-      } catch (e) { results.replaceChildren(h('div', { class: 'muted pad' }, e.message)); }
+      const f = S.find = { q: input.value, busy: true }; drawFind();
+      try { f.rows = await api.findUsers(q); } catch (e) { f.err = e.message; }
+      f.busy = false; if (S.find === f) drawFind();
     }
+    drawFind();
     const nav = (id, icon, label, n) => h('button', { class: 'cnav' + (S.contactsView === id ? ' on' : ''), 'data-cview': id, onclick: () => { S.contactsView = id; renderContacts(); } }, ic(icon), h('span', {}, label), n ? h('b', { class: 'badge' }, n) : null);
     const section = (title, ...kids) => h('div', { class: 'section' }, h('h2', {}, title), ...kids);
     const v = S.contactsView;
