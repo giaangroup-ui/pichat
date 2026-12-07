@@ -10,6 +10,7 @@ import { stickerUrl, STICKER_PACKS } from './zalo/stickers.js';
 import { pinDialog } from './zalo/pin.js';
 import { fold } from './zalo/emoji.js';
 import { getTheme, setTheme } from './theme.js';
+import { pushState, enablePush, disablePush, refreshPush, setBadge, isIOS, isStandalone } from './push.js';
 
 const REACTS = ['❤️', '👍', '😆', '😮', '😭', '😡'];
 const FOREVER = '9999-12-31T00:00:00.000Z';
@@ -19,7 +20,8 @@ const stickerName = (id) => STICKER_PACKS.flatMap((p) => p.items).find((s) => s.
 
 export function startApp(api, root) {
   const S = { me: null, convs: [], contacts: [], online: new Set(), active: null, msgs: new Map(), reads: new Map(), tab: 'chats', reply: null, typing: new Map(), profiles: new Map(), filter: '', typingCh: null,
-    listTab: 'all', category: 'all', reactions: new Map(), starred: new Map(), pinned: new Map(), unlocked: new Set(), hasPin: null, side: false, csearch: null, srTab: 'all', srMsgs: null, contactsView: 'friends', polls: new Map() };
+    listTab: 'all', category: 'all', reactions: new Map(), starred: new Map(), pinned: new Map(), unlocked: new Set(), hasPin: null, side: false, csearch: null, srTab: 'all', srMsgs: null, contactsView: 'friends', polls: new Map(),
+    notif: { enabled: true, preview: true, sound: true, calls: true, groups: true }, pushOn: false };
   const calls = createCallManager(api, { profileOf, onLog: (conv, meta) => api.sendMessage(conv, { type: 'call_log', meta }).then(onMessage).catch(() => {}) });
   const unsub = [];
   window.__pichat = { S, api };
@@ -85,6 +87,7 @@ export function startApp(api, root) {
   function renderTabs() { shell.querySelectorAll('.tab[data-tab]').forEach((b) => b.classList.toggle('on', b.dataset.tab === S.tab)); }
   function renderBadges() {
     const unread = totalUnread();
+    setBadge(unread);
     const req = S.contacts.filter((c) => c.incoming && c.status === 'pending').length;
     shell.querySelectorAll('.tab[data-tab]').forEach((b) => {
       const n = b.dataset.tab === 'chats' ? unread : b.dataset.tab === 'contacts' ? req : 0;
@@ -140,6 +143,40 @@ export function startApp(api, root) {
     if (standalone) { window.close(); setTimeout(() => toast('Hãy vuốt/đóng cửa sổ PiChat để thoát (vẫn giữ đăng nhập).'), 300); }
     else toast('Đóng thẻ trình duyệt để thoát — PiChat vẫn giữ đăng nhập cho lần sau.');
   }
+  // ───── Thông báo (cài đặt đồng bộ máy chủ + thiết bị) ─────
+  function notifySection(redraw) {
+    const sec = h('div', { class: 'set-sec', id: 'notify-sec' }, h('h4', {}, 'Thông báo'));
+    const dev = h('div', { class: 'notify-dev' }, h('span', { class: 'muted sm' }, 'Đang kiểm tra thiết bị…'));
+    const sw = (key, label, sub, disabled = false) => h('label', { class: 'switch-row' + (disabled ? ' disabled' : '') },
+      h('span', { class: 'sw-txt' }, h('b', {}, label), sub ? h('span', { class: 'muted sm' }, sub) : null),
+      h('input', { type: 'checkbox', class: 'switch', id: 'ns-' + key, checked: !!S.notif[key], disabled, onchange: async (e) => {
+        const v = e.target.checked; S.notif[key] = v; redraw?.();
+        try { await api.setNotifySettings({ [key]: v }); } catch (er) { S.notif[key] = !v; toast('Không lưu được: ' + viError(er)); redraw?.(); }
+      } }));
+    const off = !S.notif.enabled;
+    sec.append(dev,
+      sw('enabled', 'Thông báo tin nhắn mới', 'Báo khi có tin nhắn tới (kể cả khi đóng app nếu đã bật trên thiết bị)'),
+      sw('preview', 'Hiện nội dung tin nhắn', S.notif.preview ? 'Hiện "Tên: nội dung" trong thông báo' : 'Chỉ hiện "Bạn có tin nhắn mới"', off),
+      sw('groups', 'Thông báo tin nhắn nhóm', 'Tắt thì nhóm chỉ báo khi có người @nhắc bạn', off),
+      sw('sound', 'Âm thanh thông báo', null),
+      sw('calls', 'Thông báo cuộc gọi đến', 'Báo cuộc gọi khi đóng app'),
+      h('p', { class: 'muted sm' }, 'Tắt thông báo từng trò chuyện: chuột phải (hoặc nhấn giữ) vào trò chuyện → Tắt thông báo (1 giờ, 4 giờ, 8 giờ, đến khi mở lại).'));
+    (async () => {
+      const st = await pushState(); S.pushOn = st === 'on';
+      const btn = (id, label, cls, fn) => h('button', { class: 'btn sm ' + cls, id, onclick: async (e) => { e.target.disabled = true; try { await fn(); } catch (er) { toast(er.message || viError(er)); } e.target.disabled = false; redraw?.(); } }, label);
+      const line = (txt, cls = '') => h('p', { class: 'sm notify-state ' + cls }, txt);
+      if (st === 'on') dev.replaceChildren(line('✅ Thiết bị này đang nhận thông báo, kể cả khi đóng PiChat.', 'ok'), h('div', { class: 'row wrap' },
+        btn('push-test', 'Gửi thông báo thử', '', async () => { const r = await api.testPush(); toast(r?.sent ? 'Đã gửi — xem thông báo trên thiết bị' : r?.demo ? 'Chế độ demo: không gửi thật' : 'Chưa gửi được, thử bật lại thông báo'); }),
+        btn('push-off', 'Tắt trên thiết bị này', '', async () => { await disablePush(api); S.pushOn = false; toast('Đã tắt thông báo trên thiết bị này'); })));
+      else if (st === 'ios-install') dev.replaceChildren(line('📱 iPhone/iPad: để nhận thông báo khi đóng app, mở PiChat bằng Safari → bấm nút Chia sẻ → "Thêm vào MH chính", rồi mở PiChat từ màn hình chính và bật thông báo ở đây (cần iOS 16.4 trở lên).', 'warn'));
+      else if (st === 'denied') dev.replaceChildren(line('🚫 Trình duyệt đang chặn thông báo của PiChat. Bấm biểu tượng ổ khoá cạnh địa chỉ trang (hoặc Cài đặt trang web) → Thông báo → Cho phép, rồi tải lại.', 'warn'));
+      else if (st === 'unsupported') dev.replaceChildren(line('Trình duyệt này không hỗ trợ thông báo đẩy. Hãy dùng Chrome / Edge / Safari mới.', 'warn'));
+      else dev.replaceChildren(line('Thiết bị này chưa bật thông báo đẩy — chưa nhận được tin khi đóng app.'),
+        btn('push-on', 'Bật thông báo trên thiết bị này', 'primary', async () => { await enablePush(api); S.pushOn = true; toast('Đã bật thông báo trên thiết bị này'); }));
+    })();
+    return sec;
+  }
+  async function loadNotify() { try { S.notif = await api.getNotifySettings(); } catch { /* giữ mặc định */ } }
   async function ensurePinState() { if (S.hasPin === null) { try { S.hasPin = await api.hasPin(); } catch { S.hasPin = false; } } return S.hasPin; }
   async function openSettings() {
     await ensurePinState();
@@ -152,9 +189,7 @@ export function startApp(api, root) {
         h('div', { class: 'row wrap' },
           S.hasPin ? h('button', { class: 'btn sm', id: 'pin-change', onclick: () => changePinFlow(draw) }, 'Đổi mã PIN') : h('button', { class: 'btn sm primary', id: 'pin-set', onclick: () => setPinFlow(draw) }, 'Đặt mã PIN'),
           S.hasPin ? h('button', { class: 'btn sm danger', id: 'pin-reset', onclick: () => resetPinFlow(draw) }, 'Quên mã PIN — cài lại') : null)),
-      h('div', { class: 'set-sec' }, h('h4', {}, 'Thông báo'),
-        'Notification' in window ? h('button', { class: 'btn sm', onclick: async () => { const r = await Notification.requestPermission(); toast(r === 'granted' ? 'Đã bật thông báo' : 'Thông báo chưa được cho phép'); } }, ic('bell'), 'Bật thông báo trên thiết bị') : h('p', { class: 'muted sm' }, 'Thiết bị không hỗ trợ thông báo.'),
-        h('p', { class: 'muted sm' }, 'Tắt thông báo từng trò chuyện: chuột phải (hoặc nhấn giữ) vào trò chuyện → Tắt thông báo.')),
+      notifySection(draw),
       h('p', { class: 'muted sm center' }, `PiChat · phiên bản ${__APP_VERSION__}`));
     draw();
     modal('Cài đặt', body, (close) => [h('button', { class: 'btn primary', onclick: close }, 'Xong')]);
@@ -268,6 +303,7 @@ export function startApp(api, root) {
     setTimeout(() => popMenu(e.currentTarget || e, [
       [null, 'Trong 1 giờ', () => setPrefs(c, { muted_until: until(3600e3) }, 'Đã tắt thông báo 1 giờ')],
       [null, 'Trong 4 giờ', () => setPrefs(c, { muted_until: until(4 * 3600e3) }, 'Đã tắt thông báo 4 giờ')],
+      [null, 'Trong 8 giờ', () => setPrefs(c, { muted_until: until(8 * 3600e3) }, 'Đã tắt thông báo 8 giờ')],
       [null, 'Đến 8 giờ sáng', () => { const d = new Date(); d.setHours(8, 0, 0, 0); if (d < new Date()) d.setDate(d.getDate() + 1); setPrefs(c, { muted_until: d.toISOString() }, 'Đã tắt thông báo đến 8:00'); }],
       [null, 'Cho đến khi được mở lại', () => setPrefs(c, { muted_until: FOREVER }, 'Đã tắt thông báo')],
     ], { header: h('div', { class: 'menu-head' }, 'Tắt thông báo') }), 0);
@@ -1237,18 +1273,20 @@ export function startApp(api, root) {
     }
     if (m.type === 'system' && (m.meta?.pin || m.meta?.unpin)) loadPinned(m.conversation_id);
     const incoming = m.sender_id !== S.me.id && m.type !== 'system';
-    const loud = incoming && fresh && (!isMuted(c) || mentionedMe(m));
+    const tagged = mentionedMe(m);
+    const loud = incoming && fresh && S.notif.enabled && (!isMuted(c) || tagged) && (c?.type !== 'group' || S.notif.groups || tagged);
     if (S.active === m.conversation_id) {
       renderMessages(m.sender_id === S.me.id);
-      if (incoming && fresh) { clearTyping(m.conversation_id, m.sender_id); if (document.visibilityState === 'visible') markSeen(); else { api.mark(m.conversation_id, false).catch(() => {}); if (loud) beep(); } }
+      if (incoming && fresh) { clearTyping(m.conversation_id, m.sender_id); if (document.visibilityState === 'visible') markSeen(); else { api.mark(m.conversation_id, false).catch(() => {}); if (loud && S.notif.sound) beep(); } }
     } else if (incoming && fresh) {
       c.unread = (c.unread || 0) + 1;
       api.mark(m.conversation_id, false).catch(() => {});
       clearTyping(m.conversation_id, m.sender_id);
       if (loud && !c.hidden) {
-        beep();
-        toast(`${mentionedMe(m) ? '[Nhắc đến bạn] ' : ''}${nameOf(m.sender_id)}: ${snippet(m) || preview(c)}`, { onClick: () => openConv(c.id) });
-        if (document.hidden && 'Notification' in window && Notification.permission === 'granted') { try { new Notification(convTitle(c), { body: `${nameOf(m.sender_id)}: ${snippet(m)}`, tag: c.id }); } catch {} }
+        if (S.notif.sound) beep();
+        const txt = S.notif.preview ? `${tagged ? '[Nhắc đến bạn] ' : ''}${c.type === 'group' ? convTitle(c) + ' · ' : ''}${nameOf(m.sender_id)}: ${snippet(m) || preview(c)}` : 'Bạn có tin nhắn mới';
+        toast(txt, { onClick: () => openConv(c.id), icon: avatar(S.profiles.get(m.sender_id) || { display_name: '?' }, 28), cls: 'msg-toast' });
+        if (document.hidden && !S.pushOn && 'Notification' in window && Notification.permission === 'granted') { try { new Notification(S.notif.preview ? convTitle(c) : 'PiChat', { body: S.notif.preview ? `${nameOf(m.sender_id)}: ${snippet(m)}` : 'Bạn có tin nhắn mới', tag: 'c-' + c.id, silent: !S.notif.sound }); } catch {} }
       }
     }
     renderList(); renderBadges();
@@ -1297,6 +1335,11 @@ export function startApp(api, root) {
     api.on('profiles', (p) => { cacheProfiles([p]); reloadConvs(); }),
     api.on('presence', (set) => { S.online = set; if (!S.filter) renderList(); if (S.active) renderThreadHead(); }));
 
+  const onSwMsg = (e) => {
+    const d = e.data || {};
+    if (d.type === 'open' && d.url) { const u = new URL(d.url); if (u.hash && u.hash !== location.hash) location.hash = u.hash; }
+  };
+  navigator.serviceWorker?.addEventListener('message', onSwMsg);
   function route() {
     const m = /^#\/c\/([\w-]+)/.exec(location.hash);
     if (m) showConv(m[1]); else if (S.active || document.body.classList.contains('in-thread')) closeConv();
@@ -1312,7 +1355,8 @@ export function startApp(api, root) {
   (async () => {
     S.me = await api.me(); cacheProfiles([S.me]);
     renderEmptyThread();
-    await Promise.all([loadConvs(), loadContacts()]);
+    await Promise.all([loadConvs(), loadContacts(), loadNotify()]);
+    refreshPush(api).then((on) => { S.pushOn = on; });
     S.convs.filter((c) => c.unread > 0).forEach((c) => api.mark(c.id, false).catch(() => {}));
     route();
     processInvite();

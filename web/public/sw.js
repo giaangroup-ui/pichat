@@ -9,4 +9,30 @@ self.addEventListener('fetch', (e) => {
   if (e.request.mode === 'navigate') { e.respondWith(fetch(e.request).then((r) => { const cp = r.clone(); caches.open(CACHE).then((c) => c.put('./index.html', cp)); return r; }).catch(() => caches.match('./index.html'))); return; }
   if (/\/assets\/|\/icons\//.test(u.pathname)) e.respondWith(caches.match(e.request).then((hit) => hit || fetch(e.request).then((r) => { if (r.ok) { const cp = r.clone(); caches.open(CACHE).then((c) => c.put(e.request, cp)); } return r; })));
 });
-self.addEventListener('notificationclick', (e) => { e.notification.close(); e.waitUntil(self.clients.matchAll({ type: 'window' }).then((cs) => (cs[0] ? cs[0].focus() : self.clients.openWindow('./')))); });
+// ── Web Push (tin nhắn / cuộc gọi đến) ──
+self.addEventListener('push', (e) => {
+  let d = {};
+  try { d = e.data ? e.data.json() : {}; } catch { d = { body: e.data ? e.data.text() : '' }; }
+  e.waitUntil((async () => {
+    const cs = await self.clients.matchAll({ type: 'window', includeUncontrolled: true });
+    // app đang mở và đang xem → app tự hiện banner trong app, không bật popup hệ thống
+    if (cs.some((c) => c.focused && c.visibilityState === 'visible')) { cs.forEach((c) => c.postMessage({ type: 'push', data: d })); return; }
+    const call = d.kind === 'call';
+    await self.registration.showNotification(d.title || 'PiChat', {
+      body: d.body || 'Bạn có tin nhắn mới', tag: d.tag || 'pichat', renotify: true,
+      icon: 'icons/icon-192.png', badge: 'icons/icon-192.png', data: { url: d.url || './', conv: d.conv || null },
+      silent: d.sound === false, requireInteraction: call, vibrate: d.sound === false ? undefined : call ? [400, 150, 400, 150, 400] : [120],
+    });
+    try { if (self.navigator.setAppBadge) await self.navigator.setAppBadge(); } catch {}
+  })());
+});
+self.addEventListener('notificationclick', (e) => {
+  e.notification.close();
+  const url = new URL((e.notification.data && e.notification.data.url) || './', self.registration.scope).href;
+  e.waitUntil((async () => {
+    const cs = await self.clients.matchAll({ type: 'window', includeUncontrolled: true });
+    const c = cs.find((x) => x.url.startsWith(self.registration.scope)) || cs[0];
+    if (c) { c.postMessage({ type: 'open', url }); try { await c.focus(); } catch {} return; }
+    await self.clients.openWindow(url);
+  })());
+});

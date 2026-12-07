@@ -239,6 +239,12 @@ export async function createDemoBackend() {
 
     async listMessages(conv) { const s = load(); if (!isMember(s, conv)) return []; return s.messages.filter((m) => m.conversation_id === conv && visible(s, m)).slice(-200); },
     // ── kiểu Zalo (006) ──
+    async registerPush(sub) { localStorage.setItem('pichat-demo-push:' + uid, JSON.stringify(sub)); },
+    async unregisterPush() { localStorage.removeItem('pichat-demo-push:' + uid); },
+    async pushDevices() { const x = localStorage.getItem('pichat-demo-push:' + uid); return x ? [JSON.parse(x)] : []; },
+    async getNotifySettings() { let r = {}; try { r = JSON.parse(localStorage.getItem('pichat-demo-notif:' + uid) || '{}'); } catch {} return { enabled: true, preview: true, sound: true, calls: true, groups: true, ...r }; },
+    async setNotifySettings(patch) { const cur = await api.getNotifySettings(); localStorage.setItem('pichat-demo-notif:' + uid, JSON.stringify({ ...cur, ...patch })); },
+    async testPush() { return { recipients: 0, sent: 0, demo: true }; },
     async votePoll(msg, opts) {
       const s = load(); const m = s.messages.find((x) => x.id === msg); if (!m || !isMember(s, m.conversation_id)) fail('not a member');
       if (m.type !== 'poll' || m.recalled_at) fail('not a poll'); if (m.meta?.closed) fail('Bình chọn đã khoá');

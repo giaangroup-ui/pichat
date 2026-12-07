@@ -365,3 +365,31 @@ test("tools: nhắc hẹn cần thời gian; ghi chú ghim được; thu hồi �
   await as(db, A, "select recall_message($1)", [r.id]);
   assert.ok((await rows(B, "select recalled_at from messages where id=$1", [r.id]))[0].recalled_at);
 });
+test("push: thiết bị chỉ chủ thấy/xoá; đăng ký qua RPC, endpoint chuyển sang người đăng nhập sau; không ghi trực tiếp", async () => {
+  const ep = "https://fcm.googleapis.com/fcm/send/abc123";
+  await as(db, A, "select register_push($1,'p256','authk','Chrome')", [ep]);
+  assert.equal((await rows(A, "select endpoint from push_subscriptions")).length, 1);
+  assert.equal((await rows(B, "select * from push_subscriptions")).length, 0, "B không thấy thiết bị của A");
+  await rejects(as(db, B, "insert into push_subscriptions(user_id, endpoint, p256dh, auth) values ($1,'https://x.y/z','a','b')", [A]), DENY);
+  await as(db, B, "delete from push_subscriptions where endpoint=$1", [ep]);
+  assert.equal((await rows(A, "select * from push_subscriptions")).length, 1, "B không xoá được thiết bị của A");
+  await rejects(as(db, A, "select register_push('http://khong-an-toan/x','p','a')"), /violates|check/i);
+  await as(db, B, "select register_push($1,'p2','a2','Edge')", [ep]); // cùng trình duyệt, B đăng nhập
+  assert.equal((await rows(A, "select * from push_subscriptions")).length, 0);
+  assert.equal((await rows(B, "select p256dh from push_subscriptions"))[0].p256dh, "p2");
+  await as(db, B, "delete from push_subscriptions where endpoint=$1", [ep]);
+  assert.equal((await rows(B, "select * from push_subscriptions")).length, 0);
+  await rejects(as(db, null, "select register_push('https://a.b/c','p','a')"), /not signed in|permission denied/i);
+});
+test("push: cài đặt thông báo riêng từng người; cấu hình bí mật không ai đọc được; trigger không chặn gửi tin", async () => {
+  await as(db, A, "insert into notification_settings(user_id, preview, groups) values ($1, false, false)", [A]);
+  assert.deepEqual((await rows(A, "select enabled, preview, sound, calls, groups from notification_settings"))[0], { enabled: true, preview: false, sound: true, calls: true, groups: false });
+  assert.equal((await rows(B, "select * from notification_settings")).length, 0);
+  await rejects(as(db, B, "insert into notification_settings(user_id) values ($1)", [A]), DENY);
+  await as(db, B, "update notification_settings set preview = true where user_id=$1", [A]);
+  assert.equal((await rows(A, "select preview from notification_settings"))[0].preview, false);
+  await rejects(as(db, A, "select * from pichat_private_config"), DENY);
+  await rejects(as(db, A, "select pichat_push_hook()"), /permission denied|trigger/i);
+  const [m] = await rows(A, "insert into messages(conversation_id, sender_id, type, body) values ($1,$2,'text','vẫn gửi được') returning id", [dm, A]);
+  assert.ok(m.id);
+});

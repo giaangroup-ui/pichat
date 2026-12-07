@@ -182,7 +182,7 @@ export function createCallManager(api, { profileOf, onLog }) {
     startRing(false);
     cur.ringTimeout = setTimeout(() => { if (cur?.state === 'ringing') finish('missed', false); }, RING_TIMEOUT);
     if (document.hidden && 'Notification' in window && Notification.permission === 'granted') {
-      try { new Notification('PiChat', { body: `${peer?.display_name} đang gọi ${call.kind === 'video' ? 'video' : 'thoại'}…`, tag: call.id }); } catch {}
+      try { new Notification('PiChat', { body: `${peer?.display_name} đang gọi ${call.kind === 'video' ? 'video' : 'thoại'}…`, tag: 'call-' + call.id }); } catch {}
     }
   }
 

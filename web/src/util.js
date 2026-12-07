@@ -57,9 +57,9 @@ export function lastSeenText(iso) {
 }
 export const fmtDur = (sec) => { sec = Math.max(0, Math.round(sec)); const m = Math.floor(sec / 60), s = sec % 60; return m >= 60 ? `${Math.floor(m / 60)}:${pad(m % 60)}:${pad(s)}` : `${pad(m)}:${pad(s)}`; };
 export const fmtSize = (b) => (b > 1048576 ? (b / 1048576).toFixed(1) + ' MB' : b > 1024 ? Math.round(b / 1024) + ' KB' : (b || 0) + ' B');
-export function toast(text, { onClick, icon } = {}) {
+export function toast(text, { onClick, icon, cls = '' } = {}) {
   const host = document.getElementById('toasts');
-  const t = h('div', { class: 'toast', role: 'status', onclick: () => { onClick?.(); t.remove(); } }, icon ? h('span', { class: 'toast-ic' }, icon) : null, h('span', {}, text));
+  const t = h('div', { class: 'toast ' + cls, role: 'status', onclick: () => { onClick?.(); t.remove(); } }, icon ? h('span', { class: 'toast-ic' }, icon) : null, h('span', {}, text));
   host.append(t);
   while (host.children.length > 3) host.firstElementChild.remove();
   setTimeout(() => t.classList.add('out'), 3800);

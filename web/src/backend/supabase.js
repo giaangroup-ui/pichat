@@ -147,6 +147,13 @@ export async function createSupabaseBackend() {
     },
     async recall(id) { ok(await sb.rpc('recall_message', { msg: id })); },
     // ── kiểu Zalo (006) ──
+    // ── thông báo đẩy (008) ──
+    async registerPush({ endpoint, p256dh, auth, ua }) { ok(await sb.rpc('register_push', { p_endpoint: endpoint, p_p256dh: p256dh, p_auth: auth, p_ua: ua || null })); },
+    async unregisterPush(endpoint) { ok(await sb.from('push_subscriptions').delete().eq('endpoint', endpoint)); },
+    async pushDevices() { return ok(await sb.from('push_subscriptions').select('id,endpoint,user_agent,created_at,last_ok_at').order('created_at', { ascending: false })); },
+    async getNotifySettings() { const r = ok(await sb.from('notification_settings').select('enabled,preview,sound,calls,groups').maybeSingle()); return { enabled: true, preview: true, sound: true, calls: true, groups: true, ...(r || {}) }; },
+    async setNotifySettings(patch) { ok(await sb.from('notification_settings').upsert({ user_id: user.id, ...patch, updated_at: new Date().toISOString() }, { onConflict: 'user_id' })); },
+    async testPush() { const { data, error } = await sb.functions.invoke('pichat-push', { body: { type: 'test' } }); if (error) throw error; return data; },
     // ── bình chọn (007) ──
     async votePoll(msg, opts) { ok(await sb.rpc('vote_poll', { msg, opts })); },
     async closePoll(msg) { ok(await sb.rpc('close_poll', { msg })); },
