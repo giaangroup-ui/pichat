@@ -338,3 +338,30 @@ test("zalo: Cloud của tôi — hội thoại với chính mình, idempotent, n
   await rejects(as(db, B, "insert into messages(conversation_id, sender_id, type, body) values ($1,$2,'text','x')", [s1, B]), DENY);
   await rejects(as(db, null, "select get_or_create_self()"), DENY);
 });
+test("tools: bình chọn — tạo hợp lệ, thành viên bầu qua RPC, chọn 1 bị chặn chọn nhiều, người ngoài không thấy/không bầu, khoá bình chọn", async () => {
+  await rejects(as(db, A, "insert into messages(conversation_id, sender_id, type, body, meta) values ($1,$2,'poll','Một phương án',$3)", [grp, A, { options: ["A"] }]), DENY);
+  const [p] = await rows(A, "insert into messages(conversation_id, sender_id, type, body, meta) values ($1,$2,'poll','Họp lúc nào?',$3) returning id", [grp, A, { options: ["Sáng", "Chiều", "Tối"], multi: false }]);
+  await as(db, B, "select vote_poll($1, $2)", [p.id, [1]]);
+  await rejects(as(db, B, "select vote_poll($1, $2)", [p.id, [0, 1]]), /single choice/);
+  await rejects(as(db, B, "select vote_poll($1, $2)", [p.id, [5]]), /bad option/);
+  await rejects(as(db, C, "select vote_poll($1, $2)", [p.id, [0]]), /not a member/);
+  await rejects(as(db, B, "insert into poll_votes(message_id, user_id, conversation_id, options) values ($1,$2,$3,'{2}')", [p.id, D, grp]), DENY);
+  assert.deepEqual((await rows(A, "select options from poll_votes where message_id=$1", [p.id]))[0].options, [1]);
+  assert.equal((await rows(C, "select * from poll_votes where message_id=$1", [p.id])).length, 0);
+  await as(db, B, "select vote_poll($1, '{}')", [p.id]);
+  assert.deepEqual((await rows(A, "select options from poll_votes where message_id=$1 and user_id=$2", [p.id, B]))[0].options, []);
+  await rejects(as(db, B, "select close_poll($1)", [p.id]), /cannot close/);
+  await as(db, A, "select close_poll($1)", [p.id]);
+  await rejects(as(db, B, "select vote_poll($1, $2)", [p.id, [0]]), /poll closed/);
+  await rejects(as(db, A, "update messages set meta = '{\"options\":[\"x\",\"y\"]}' where id=$1", [p.id]), DENY);
+  assert.equal((await rows(A, "select meta->>'closed' c from messages where id=$1", [p.id]))[0].c, "true", "không sửa trực tiếp được meta");
+});
+test("tools: nhắc hẹn cần thời gian; ghi chú ghim được; thu hồi được", async () => {
+  await rejects(as(db, A, "insert into messages(conversation_id, sender_id, type, body) values ($1,$2,'reminder','Thiếu giờ')", [grp, A]), DENY);
+  const [r] = await rows(A, "insert into messages(conversation_id, sender_id, type, body, meta) values ($1,$2,'reminder','Nộp hồ sơ',$3) returning id", [grp, A, { at: "2026-12-10T02:00:00Z" }]);
+  const [n] = await rows(B, "insert into messages(conversation_id, sender_id, type, body) values ($1,$2,'note','Mật mã wifi văn phòng: hỏi lễ tân') returning id", [grp, B]);
+  await as(db, B, "select pin_message($1, true)", [n.id]);
+  assert.ok((await rows(A, "select pinned_at from messages where id=$1", [n.id]))[0].pinned_at);
+  await as(db, A, "select recall_message($1)", [r.id]);
+  assert.ok((await rows(B, "select recalled_at from messages where id=$1", [r.id]))[0].recalled_at);
+});
