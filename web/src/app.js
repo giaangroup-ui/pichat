@@ -563,9 +563,11 @@ export function startApp(api, root) {
     const c = convById(id);
     if (!c) { S.active = null; renderEmptyThread(); return; }
     if (c.hidden && !S.unlocked.has(id)) { location.hash = ''; return openHidden(c); }
+    if (S.active === id && T.list && threadEl.contains(T.list)) { document.body.classList.add('in-thread'); return; }
     if (S.active !== id) { S.typingCh?.close(); S.typingCh = api.openTyping(id); S.reply = null; S.csearch = null; }
     S.active = id; document.body.classList.add('in-thread');
     renderThread();
+    if (S.msgs.has(id)) { try { renderMessages(true); renderPinned(); } catch { /* bỏ qua */ } }
     const [msgs, reads, pinned, starred] = await Promise.all([api.listMessages(id), api.reads(id), api.pinnedMessages(id).catch(() => []), api.starredIds(id).catch(() => [])]);
     if (S.active !== id) return;
     S.msgs.set(id, msgs); S.reads.set(id, reads); S.pinned.set(id, pinned); S.starred.set(id, new Set(starred));

@@ -55,6 +55,8 @@ cd web && npm run build:qa && cd ../qa && npm install && npm run e2e   # cần g
   - Danh bạ: bạn bè (tìm, sắp xếp, A–Z), nhóm, lời mời; tìm kiếm có tab Tất cả / Liên hệ / Tin nhắn / File; Cloud của tôi (tự nhắn cho mình, thẻ file "Đã gửi").
   - Migration `006_zalo.sql`: `message_reactions`, `message_user_state` (xoá phía tôi, gắn sao), `conversation_prefs` (ghim/tắt TB/ẩn/chưa đọc/xoá — chỉ chủ thấy),
     `user_pins` (không cấp quyền; chỉ qua RPC), RPC `react_message`, `pin_message`, `set/verify/reset_hidden_pin`, `get_or_create_self`; RLS test `tests/` (24 test).
+  - v0.5.1: @nhắc tên gõ được cả họ tên có dấu cách, mở lại hội thoại đang mở không bị trắng, link `#/c/<id>` của trò chuyện ẩn vẫn đòi PIN, nhắn từ Danh bạ tới người đang ẩn cũng đòi PIN.
+    Kiểm tra trang thật: `PICHAT_ENV=... node qa/live-zalo.mjs` (3 user tạm, tự dọn).
 - **Logo:** `python3 web/scripts/gen-icons.py <logo.png>` sinh favicon/apple-touch/PWA/maskable và cập nhật theme-color.
 
 ## Còn thiếu (cần chủ dự án)
