@@ -14,7 +14,7 @@ import { statusOf as dotStatusOf, convLevel, dotEnabled, setDotEnabled, DOT_LABE
 import { setFavicon } from './favicon.js';
 import { SOUNDS, SLOTS, getSoundPrefs, setSoundPrefs, setCustomSound, customName, playSound, stopSound, setMuteUntil, isMuted as soundMuted } from './sounds.js';
 import { setIncomingRing } from './sound.js';
-import { makeVideoPoster, isVideoAttachment } from './video.js';
+import { makeVideoPoster, isVideoAttachment, isVideoPreview, videoLabel } from './video.js';
 import { isDesktop, sendStatus, sendNewMessage, initDesktop, showDownload, DOWNLOAD_URL } from './desktop.js';
 
 const REACTS = ['❤️', '👍', '😆', '😮', '😭', '😡'];
@@ -362,6 +362,7 @@ export function startApp(api, root, user) {
     if (m.type === 'poll') return who + '[Bình chọn] ' + (m.body || '');
     if (m.type === 'reminder') return who + '[Nhắc hẹn] ' + (m.body || '');
     if (m.type === 'note') return who + '[Ghi chú] ' + (m.body || '');
+    if (isVideoPreview(m)) return who + videoLabel(m);
     if (m.type === 'file') return who + `[File] ${m.file_name || ''}`;
     if (m.type === 'voice') return who + '[Tin nhắn thoại]';
     if (m.type === 'system') return `${nameOf(m.sender_id)} ${m.body}`;
@@ -1117,7 +1118,7 @@ export function startApp(api, root, user) {
     T.replyBar.replaceChildren(h('div', { class: 'reply-quote' }, h('div', { class: 'reply-txt' }, h('b', {}, ic('reply'), ' Trả lời ', nameOf(m.sender_id)), h('span', {}, snippet(m)))), iconBtn('x', 'Huỷ trả lời', () => setReply(null)));
     T.input.focus();
   }
-  const snippet = (m) => (m.recalled_at ? 'Tin nhắn đã thu hồi' : m.type === 'image' ? '[Hình ảnh]' : m.type === 'sticker' ? '[Sticker]' : m.type === 'file' ? `[File] ${m.attachment?.name}` : m.type === 'voice' ? '[Tin nhắn thoại]' : m.type === 'call_log' ? '[Cuộc gọi]' : m.type === 'poll' ? '[Bình chọn] ' + (m.body || '') : m.type === 'reminder' ? '[Nhắc hẹn] ' + (m.body || '') : m.type === 'note' ? '[Ghi chú] ' + (m.body || '').slice(0, 100) : (m.body || '').slice(0, 120));
+  const snippet = (m) => (m.recalled_at ? 'Tin nhắn đã thu hồi' : m.type === 'image' ? '[Hình ảnh]' : m.type === 'sticker' ? '[Sticker]' : isVideoPreview(m) ? videoLabel(m) : m.type === 'file' ? `[File] ${m.attachment?.name}` : m.type === 'voice' ? '[Tin nhắn thoại]' : m.type === 'call_log' ? '[Cuộc gọi]' : m.type === 'poll' ? '[Bình chọn] ' + (m.body || '') : m.type === 'reminder' ? '[Nhắc hẹn] ' + (m.body || '') : m.type === 'note' ? '[Ghi chú] ' + (m.body || '').slice(0, 100) : (m.body || '').slice(0, 120));
 
   // gửi lạc quan: tin hiện ngay (mờ) rồi gửi ngầm; xong thì thay bằng tin thật, lỗi thì gỡ và báo
   function makeLocal(conv, p) {
@@ -1131,7 +1132,7 @@ export function startApp(api, root, user) {
     const conv = local.conversation_id, list = S.msgs.get(conv), c = convById(conv);
     const dup = !!list?.some((x) => x.id === real.id), i = list ? list.indexOf(local) : -1;
     if (list && i >= 0) { if (dup) list.splice(i, 1); else list[i] = real; }
-    if (c?.last_message?.id === local.id) c.last_message = { ...real, file_name: real.attachment?.name };
+    if (c?.last_message?.id === local.id) c.last_message = { ...real, file_name: real.attachment?.name, file_mime: real.attachment?.mime, file_duration: real.attachment?.duration };
     if (real.effect) markPlayed(real.id);
     if (local.attachment?.local && real.attachment?.path) api.primeUrl?.(real.attachment.path, local.attachment.local);
     if (S.active === conv && T.list?.isConnected && T.X) {
@@ -1152,7 +1153,7 @@ export function startApp(api, root, user) {
     const conv = local.conversation_id, list = S.msgs.get(conv), c = convById(conv);
     if (list) { const i = list.indexOf(local); if (i >= 0) list.splice(i, 1); }
     if (S.active === conv && T.list?.isConnected) { T.list.querySelector(`.msg[data-id="${local.id}"]`)?.remove(); if (list) T.rendN = list.length; T.X?.byId.delete(local.id); }
-    if (c?.last_message?.id === local.id) { const prev = list?.at(-1); c.last_message = prev ? { ...prev, file_name: prev.attachment?.name } : null; }
+    if (c?.last_message?.id === local.id) { const prev = list?.at(-1); c.last_message = prev ? { ...prev, file_name: prev.attachment?.name, file_mime: prev.attachment?.mime, file_duration: prev.attachment?.duration } : null; }
     queueChrome();
   }
   function sendText() {
@@ -1430,7 +1431,9 @@ export function startApp(api, root, user) {
     const info = h('span', { class: 'vid-info' }, a.duration ? fmtDur(a.duration) + ' · ' : '', fmtSize(a.size));
     const dl = a.path ? h('button', { class: 'vid-dl', type: 'button', 'aria-label': 'Tải về', title: 'Tải video gốc về', onclick: (e) => { e.stopPropagation(); download(a); } }, ic('download')) : null;
     const fs = h('button', { class: 'vid-fs', type: 'button', 'aria-label': 'Toàn màn hình', title: 'Toàn màn hình' }, '⛶');
-    box.append(poster, play, info, dl, fs);
+    box.append(poster, play, info);
+    // nút tải về / toàn màn hình nằm DƯỚI bong bóng để không che thanh điều khiển gốc của video
+    const acts = h('div', { class: 'vid-acts' }, fs, dl);
     if (m._pending) box.append(h('div', { class: 'up-bar' }, h('i', { style: `width:${Math.round((m._progress || 0) * 100)}%` })));
     // ảnh bìa: đã lưu (thumb) → ảnh bìa nhẹ; đang gửi → khung hình của tệp cục bộ; tin cũ không có ảnh bìa → khung hình metadata; không giải mã được → nền tối + ▶
     if (a.thumb && a.path) api.fileUrl(a.path + THUMB_SUFFIX).then((u) => (poster.src = u)).catch(() => {});
@@ -1442,14 +1445,15 @@ export function startApp(api, root, user) {
       pv.onerror = () => { pv.remove(); box.classList.add('no-poster'); };
       poster.replaceWith(pv);
     } else box.classList.add('no-poster');
-    if (m._pending) return box;
+    const wrap = h('div', { class: 'vid-wrap' + (m.sender_id === S.me.id ? ' mine' : '') }, box, (dl || fs) && !m._pending ? acts : null);
+    if (m._pending) return wrap;
     const start = () => {
       if (!a.path) return;
       box.classList.add('playing');
       const v = h('video', { class: 'vid-el', controls: true, playsinline: true, preload: 'metadata' });
       v.setAttribute('playsinline', ''); v.setAttribute('webkit-playsinline', '');
       const fb = h('div', { class: 'vid-fallback', hidden: true }, h('span', {}, 'Trình duyệt không phát được định dạng video này.'), h('button', { class: 'btn sm primary', type: 'button', onclick: () => download(a) }, ic('download'), ' Tải video về'));
-      box.replaceChildren(v, fb, dl, fs);
+      box.replaceChildren(v, fb);
       fs.onclick = (e) => { e.stopPropagation(); goFullscreen(v); };
       v.addEventListener('play', () => { document.querySelectorAll('video.vid-el').forEach((o) => { if (o !== v && !o.paused) o.pause(); }); curVid = v; });
       v.addEventListener('ended', () => { if (curVid === v) curVid = null; });
@@ -1459,7 +1463,7 @@ export function startApp(api, root, user) {
     };
     play.onclick = (e) => { e.stopPropagation(); start(); };
     box.addEventListener('click', (e) => { if (!box.classList.contains('playing') && !e.target.closest('.vid-dl, .vid-fs')) start(); });
-    return box;
+    return wrap;
   }
   function expiredCard(m) {
     const a = m.attachment || {};
@@ -1515,7 +1519,7 @@ export function startApp(api, root, user) {
     const i = list.findIndex((x) => x.id === m.id); if (i >= 0) list.splice(i, 1);
     renderMessages();
     const c = convById(m.conversation_id);
-    if (c?.last_message?.id === m.id) { const prev = [...list].reverse()[0]; c.last_message = prev ? { ...prev, file_name: prev.attachment?.name } : null; renderList(); }
+    if (c?.last_message?.id === m.id) { const prev = [...list].reverse()[0]; c.last_message = prev ? { ...prev, file_name: prev.attachment?.name, file_mime: prev.attachment?.mime, file_duration: prev.attachment?.duration } : null; renderList(); }
     try { await api.hideMessage(m); toast('Đã xoá tin nhắn ở phía bạn'); } catch (e) { toast(viError(e)); }
   }
   function openForward(m) {
@@ -1574,7 +1578,7 @@ export function startApp(api, root, user) {
     const c = convById(m.conversation_id);
     if (!c) { reloadConvs(); return; }
     if (fresh || !c.last_message || c.last_message.id !== m.id) {
-      c.last_message = { ...m, file_name: m.attachment?.name }; c.last_message_at = m.created_at;
+      c.last_message = { ...m, file_name: m.attachment?.name, file_mime: m.attachment?.mime, file_duration: m.attachment?.duration }; c.last_message_at = m.created_at;
       if (c.cleared_at && m.created_at <= c.cleared_at) c.last_message = null;
       sortConvs();
     }
@@ -1609,7 +1613,7 @@ export function startApp(api, root, user) {
     const list = S.msgs.get(m.conversation_id);
     let pinChanged = false;
     if (list) { const i = list.findIndex((x) => x.id === m.id); if (i >= 0) { pinChanged = (list[i].pinned_at || null) !== (m.pinned_at || null); list[i] = m; } }
-    const c = convById(m.conversation_id); if (c?.last_message?.id === m.id) c.last_message = { ...m, file_name: m.attachment?.name };
+    const c = convById(m.conversation_id); if (c?.last_message?.id === m.id) c.last_message = { ...m, file_name: m.attachment?.name, file_mime: m.attachment?.mime, file_duration: m.attachment?.duration };
     if (m.recalled_at) S.reactions.get(m.conversation_id)?.delete(m.id);
     if (pinChanged || m.recalled_at) loadPinned(m.conversation_id);
     if (S.active === m.conversation_id) renderMessages(); renderList();

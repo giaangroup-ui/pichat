@@ -18,7 +18,16 @@ function snippet(m: any): string {
     case 'image': return '[Hình ảnh]';
     case 'sticker': return '[Sticker]';
     case 'voice': return '[Tin nhắn thoại]';
-    case 'file': return `[File] ${m.attachment?.name ?? ''}`.trim();
+    case 'file': {
+      const a = m.attachment || {};
+      if (/^video\//.test(a.mime || '') || /\.(mp4|m4v|webm|mov|ogv|3gp|mkv|avi)$/i.test(a.name || '')) {
+        const d = Number(a.duration);
+        if (!Number.isFinite(d) || d <= 0) return '[Video]';
+        const t = Math.round(d), hh = Math.floor(t / 3600), mm = Math.floor((t % 3600) / 60), ss = t % 60, p2 = (n: number) => String(n).padStart(2, '0');
+        return `[Video] ${hh ? hh + ':' + p2(mm) : mm}:${p2(ss)}`;
+      }
+      return `[File] ${a.name ?? ''}`.trim();
+    }
     case 'poll': return `[Bình chọn] ${m.body ?? ''}`;
     case 'reminder': return `[Nhắc hẹn] ${m.body ?? ''}`;
     case 'note': return `[Ghi chú] ${m.body ?? ''}`;

@@ -21,3 +21,14 @@ export async function makeVideoPoster(file, max = 640, q = 0.8) {
   finally { v.removeAttribute('src'); try { v.load(); } catch {} URL.revokeObjectURL(url); }
 }
 export const isVideoAttachment = (a) => /^video\//.test(a?.mime || '') || /\.(mp4|m4v|webm|mov|ogv|3gp|mkv|avi)$/i.test(a?.name || '');
+// Nhãn xem trước "[Video] 0:12" (thời lượng nếu biết). m có thể là tin đầy đủ (attachment) hoặc tin cuối trong danh sách hội thoại (file_name/file_mime/file_duration)
+export function isVideoPreview(m) {
+  if (!m || m.type !== 'file') return false;
+  return isVideoAttachment(m.attachment) || /^video\//.test(m.file_mime || '') || /\.(mp4|m4v|webm|mov|ogv|3gp|mkv|avi)$/i.test(m.file_name || '');
+}
+export function videoLabel(m) {
+  const d = Number(m?.attachment?.duration ?? m?.file_duration);
+  if (!Number.isFinite(d) || d <= 0) return '[Video]';
+  const t = Math.round(d), hh = Math.floor(t / 3600), mm = Math.floor((t % 3600) / 60), ss = t % 60, p2 = (n) => String(n).padStart(2, '0');
+  return `[Video] ${hh ? hh + ':' + p2(mm) : mm}:${p2(ss)}`;
+}

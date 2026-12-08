@@ -70,7 +70,7 @@ try {
   await step('người gửi: bong bóng có ảnh bìa, ▶, thời lượng + dung lượng, nút tải về; chưa tải video', async () => {
     await A.waitForSelector('.msg.mine .vid img.vid-poster');
     await A.waitForFunction(() => { const i = document.querySelector('.msg.mine .vid img.vid-poster'); return i && i.complete && i.naturalWidth > 0; }, { timeout: 20000 });
-    const x = await A.evaluate(() => { const b = document.querySelector('.msg.mine .vid'); return { info: b.querySelector('.vid-info').textContent, play: !!b.querySelector('.vid-play'), dl: !!b.querySelector('.vid-dl'), video: !!b.querySelector('video') }; });
+    const x = await A.evaluate(() => { const b = document.querySelector('.msg.mine .vid'); return { info: b.querySelector('.vid-info').textContent, play: !!b.querySelector('.vid-play'), dl: !!b.closest('.vid-wrap')?.querySelector('.vid-dl'), video: !!b.querySelector('video') }; });
     console.log('   ', JSON.stringify(x)); assert(x.play && x.dl && /0?6s|00:06/.test(x.info) && /KB|MB/.test(x.info) && !x.video, 'thiếu thành phần bong bóng');
     await A.screenshot({ path: SHOTS + 'live-video-poster-desktop.jpg', type: 'jpeg', quality: 72 });
   });
@@ -81,11 +81,19 @@ try {
     await B.screenshot({ path: SHOTS + 'live-video-poster-mobile.jpg', type: 'jpeg', quality: 72 });
     await B.evaluate(() => document.querySelector('.msg.theirs .vid .vid-play').click());
     await B.waitForFunction(() => { const v = document.querySelector('.vid video.vid-el'); return v && v.readyState >= 2 && v.currentTime > 0.2 && !v.paused; }, { timeout: 30000 });
-    const x = await B.evaluate(() => { const v = document.querySelector('.vid video.vid-el'); return { controls: v.controls, playsinline: v.hasAttribute('playsinline'), preload: v.preload, t: Math.round(v.currentTime * 10) / 10, fs: getComputedStyle(document.querySelector('.vid .vid-fs')).display }; });
+    const x = await B.evaluate(() => { const v = document.querySelector('.vid video.vid-el'); return { controls: v.controls, playsinline: v.hasAttribute('playsinline'), preload: v.preload, t: Math.round(v.currentTime * 10) / 10, fs: (() => { const e = document.querySelector('.vid-wrap .vid-fs'); return e ? getComputedStyle(e).display : 'none'; })() }; });
     console.log('   ', JSON.stringify(x)); assert(x.controls && x.playsinline && x.preload === 'metadata', 'thiếu controls/playsinline/preload');
     await B.screenshot({ path: SHOTS + 'live-video-dang-phat-mobile.jpg', type: 'jpeg', quality: 72 });
     const w = await B.evaluate(() => ({ sw: document.documentElement.scrollWidth, cw: document.documentElement.clientWidth, body: document.body.scrollWidth }));
     assert(w.sw === w.cw, 'tràn ngang ' + JSON.stringify(w));
+  });
+
+  await step('danh sách hội thoại hiện "[Video] 0:06" thay cho "[File] clip.mp4"', async () => {
+    const txt = await B.evaluate(() => [...document.querySelectorAll('.conv-item')].find((x) => x.textContent.includes('Video An'))?.textContent || '');
+    const txtA = await A.evaluate(() => [...document.querySelectorAll('.conv-item')].find((x) => x.textContent.includes('Video Bình'))?.textContent || '');
+    console.log('   B:', txt.slice(0, 80), '| A:', txtA.slice(0, 80));
+    assert(/\[Video\] 0:06/.test(txt) && !/\[File\]/.test(txt), 'B sai: ' + txt.slice(0, 80));
+    await B.screenshot({ path: SHOTS + 'live-video-danh-sach.jpg', type: 'jpeg', quality: 72 });
   });
 
   await step('chỉ 1 video phát cùng lúc; cuộn khuất thì tạm dừng', async () => {
@@ -117,7 +125,7 @@ try {
     const e = await admin.from('messages').insert({ conversation_id: dm, sender_id: users.a, type: 'file', attachment: { path: p, name: 'video-cu.mp4', size: vidBuf.length, mime: 'video/mp4' } }); if (e.error) throw e.error;
     await B.reload({ waitUntil: 'networkidle0' }); await B.waitForSelector('.conv-item'); await openChat(B, 'Video An');
     await B.waitForFunction(() => document.querySelectorAll('.msg.theirs .vid').length >= 3, { timeout: 30000 });
-    const x = await B.evaluate(async () => { const b = [...document.querySelectorAll('.msg.theirs .vid')].pop(); await new Promise((r) => setTimeout(r, 1500)); const v = b.querySelector('video.vid-meta'); return { meta: !!v, ready: v ? v.readyState : 0, w: v?.videoWidth, play: !!b.querySelector('.vid-play'), dl: !!b.querySelector('.vid-dl'), noPoster: b.classList.contains('no-poster') }; });
+    const x = await B.evaluate(async () => { const b = [...document.querySelectorAll('.msg.theirs .vid')].pop(); await new Promise((r) => setTimeout(r, 1500)); const v = b.querySelector('video.vid-meta'); return { meta: !!v, ready: v ? v.readyState : 0, w: v?.videoWidth, play: !!b.querySelector('.vid-play'), dl: !!b.closest('.vid-wrap')?.querySelector('.vid-dl'), noPoster: b.classList.contains('no-poster') }; });
     console.log('   ', JSON.stringify(x)); assert(x.play && x.dl && (x.meta || x.noPoster), 'tin cũ không hiện đúng');
     await B.screenshot({ path: SHOTS + 'live-video-tin-cu.jpg', type: 'jpeg', quality: 72 });
   });
@@ -135,6 +143,19 @@ try {
     });
     console.log('   ', JSON.stringify(x)); assert(x.fallback, 'không hiện phương án tải về');
     await B.screenshot({ path: SHOTS + 'live-video-khong-phat-duoc.jpg', type: 'jpeg', quality: 72 });
+  });
+
+  await step('nút tải về / toàn màn hình nằm dưới bong bóng, không che thanh điều khiển khi đang phát', async () => {
+    const x = await B.evaluate(() => {
+      const box = [...document.querySelectorAll('.vid.playing')].pop(); if (!box) return { none: true };
+      const wrap = box.closest('.vid-wrap'); const acts = wrap?.querySelector('.vid-acts');
+      const br = box.getBoundingClientRect(); const inside = [...box.querySelectorAll('.vid-dl, .vid-fs')].length;
+      const ar = acts?.getBoundingClientRect();
+      const vis = (sel) => { const e = acts?.querySelector(sel); return e ? getComputedStyle(e).display !== 'none' : false; };
+      return { inside, below: ar ? ar.top >= br.bottom - 1 : false, dl: vis('.vid-dl'), fs: vis('.vid-fs') };
+    });
+    console.log('   ', JSON.stringify(x)); assert(!x.none && x.inside === 0 && x.below && x.dl && x.fs, 'nút vẫn nằm trong bong bóng hoặc thiếu');
+    await B.screenshot({ path: SHOTS + 'live-video-dang-phat-mobile.jpg', type: 'jpeg', quality: 72 });
   });
 
   await step('video > 50 MB bị từ chối rõ ràng', async () => {

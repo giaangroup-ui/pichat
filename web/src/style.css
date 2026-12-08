@@ -539,11 +539,19 @@ button, a, .icon-btn { touch-action: manipulation; }
 .vid-info { position: absolute; left: 6px; bottom: 6px; font-size: 11px; line-height: 1.3; color: #fff; background: rgba(0,0,0,.55); padding: 2px 6px; border-radius: 8px; pointer-events: none; }
 .vid-dl, .vid-fs { position: absolute; top: 6px; width: 30px; height: 30px; border-radius: 50%; border: 0; background: rgba(0,0,0,.5); color: #fff; display: grid; place-items: center; cursor: pointer; font-size: 15px; padding: 0; }
 .vid-dl { right: 6px; } .vid-fs { right: 42px; display: none; }
-.vid.playing .vid-fs { display: grid; }
-.vid.playing .vid-dl { top: auto; bottom: 44px; }
+
 .vid-dl svg { width: 16px; height: 16px; }
 .vid .up-bar { position: absolute; left: 6px; right: 6px; bottom: 6px; height: 4px; border-radius: 3px; background: rgba(255,255,255,.55); overflow: hidden; z-index: 2; }
 .vid .up-bar i { display: block; height: 100%; width: 0; background: var(--brand, #0444fc); transition: width .15s linear; }
 .vid.pending .vid-info { bottom: 14px; }
 .vid-fallback { position: absolute; inset: 0; display: flex; flex-direction: column; gap: 10px; align-items: center; justify-content: center; padding: 12px; text-align: center; color: #fff; font-size: 13px; background: #1b2230; }
 .vid-fallback[hidden] { display: none; }
+
+/* v0.8.4: nút tải về / toàn màn hình nằm dưới bong bóng video, không che thanh điều khiển */
+.vid-wrap { display: flex; flex-direction: column; align-items: flex-start; gap: 3px; max-width: 100%; }
+.vid-wrap.mine { align-items: flex-end; }
+.vid-acts { display: flex; gap: 4px; }
+.vid-acts .vid-dl, .vid-acts .vid-fs { position: static; width: 26px; height: 22px; border-radius: 11px; background: var(--panel2, rgba(127,127,127,.18)); color: var(--muted, #667); display: grid; }
+.vid-acts .vid-fs { display: none; }
+.vid-wrap:has(.vid.playing) .vid-acts .vid-fs { display: grid; }
+.vid-acts svg { width: 14px; height: 14px; }
