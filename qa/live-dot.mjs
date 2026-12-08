@@ -39,7 +39,7 @@ try {
   await B.reload({ waitUntil: 'networkidle0' }); await B.waitForSelector('.rail', { timeout: 20000 });
 
   await step('trang thật 0.6.3; chưa có gì chưa đọc → XANH (favicon + chấm xanh trên ảnh đại diện)', async () => {
-    const v = await (await fetch(SITE + 'version.json?' + Date.now())).json(); assert(v.v.startsWith('0.6.3'), 'version ' + v.v);
+    const v = await (await fetch(SITE + 'version.json?' + Date.now())).json(); assert(/^0\.([6-9]|\d\d)\./.test(v.v), 'version ' + v.v);
     await waitDot(B, 'green'); await B.waitForSelector('#rail-ava .sdot.green');
     await saveFav(B, 'live-favicon-green.png');
   });

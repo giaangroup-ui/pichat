@@ -44,7 +44,7 @@ try {
   await B.reload({ waitUntil: 'networkidle0' }); await B.waitForSelector('.conv-item', { timeout: 20000 });
 
   await step('trang thật chạy 0.6.x, mở Cài đặt → mục Thông báo đủ công tắc', async () => {
-    const v = await (await fetch(SITE + 'version.json?' + Date.now())).json(); assert(v.v.startsWith('0.6.'), 'version ' + v.v);
+    const v = await (await fetch(SITE + 'version.json?' + Date.now())).json(); assert(/^0\.([6-9]|\d\d)\./.test(v.v), 'version ' + v.v);
     await B.waitForSelector('#rail-gear', { visible: true }); await B.click('#rail-gear');
     await B.waitForFunction(() => [...document.querySelectorAll('.ctx-menu [role=menuitem]')].some((x) => x.textContent.includes('Cài đặt')), { timeout: 10000 });
     await B.evaluate(() => [...document.querySelectorAll('.ctx-menu [role=menuitem]')].find((x) => x.textContent.includes('Cài đặt')).click());

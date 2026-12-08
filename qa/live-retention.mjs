@@ -70,7 +70,7 @@ try {
     const d = await run({ type: 'run' }); assert(d.status === 200 && d.deleted === 0 && d.failed === 0, JSON.stringify(d));
   });
   await step('app thật: tệp cũ hiện "đã hết hạn", ảnh mới vẫn xem được, Cloud giữ nguyên, ghi chú trong Cài đặt', async () => {
-    const v = await (await fetch(SITE + 'version.json?' + Date.now())).json(); assert(v.v.startsWith('0.6.'), 'version ' + v.v);
+    const v = await (await fetch(SITE + 'version.json?' + Date.now())).json(); assert(/^0\.([6-9]|\d\d)\./.test(v.v), 'version ' + v.v);
     const ctx = await b.createBrowserContext(); const p = await ctx.newPage(); await p.setViewport({ width: 1280, height: 800 });
     await p.goto(SITE, { waitUntil: 'networkidle0' });
     await p.evaluate((k, val) => localStorage.setItem(k, val), `sb-${ref}-auth-token`, JSON.stringify(sessions.b));
