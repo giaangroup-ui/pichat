@@ -52,7 +52,9 @@ export function openAiSheet({ api, getText, getContext, onUse }) {
   };
   function goPrompt() {
     const p = prompt.value.trim(); if (!p) { toast('Hãy ghi bạn muốn AI viết gì'); return; }
-    run({ mode: 'prompt', text: text ? `${p}\n\nVăn bản tôi đang soạn: ${text}` : p });
+    // chỉ đính kèm chữ đang soạn khi yêu cầu nhắc tới nó ("câu này", "đoạn trên"…); còn lại AI viết mới theo đúng yêu cầu
+    const refers = /(này|trên|đoạn|câu|tin nhắn|văn bản|bản gốc|đang soạn)/i.test(p);
+    run({ mode: 'prompt', text: text && refers ? `${p}\n\nVăn bản tôi đang soạn: ${text}` : p });
   }
   const sheet = h('div', { class: 'ai-sheet', role: 'dialog', 'aria-label': 'Trợ lý Pi AI', id: 'ai-sheet' },
     h('header', {}, h('b', {}, ic('sparkle'), ' Pi AI'), h('button', { class: 'icon-btn', 'aria-label': 'Đóng', title: 'Đóng', onclick: close }, ic('x'))),

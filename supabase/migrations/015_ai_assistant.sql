@@ -73,3 +73,11 @@ returns jsonb language sql stable security definer set search_path = public as $
 $$;
 revoke all on function public.pichat_ai_status() from public, anon;
 grant execute on function public.pichat_ai_status() to authenticated;
+
+-- quyền quản trị (service_role) cho bảo trì/test: thêm người vào danh sách, dọn lượt dùng
+do $$ begin
+  if exists (select 1 from pg_roles where rolname = 'service_role') then
+    grant all on public.pichat_ai_allow, public.pichat_ai_usage, public.pichat_ai_chat to service_role;
+    grant usage, select on all sequences in schema public to service_role;
+  end if;
+end $$;

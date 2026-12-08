@@ -47,7 +47,7 @@ try {
     const s = await c.auth.signInWithPassword({ email, password }); if (s.error) throw s.error; clients[k] = c; sessions[k] = s.data.session;
   }
   // chỉ tài khoản "chủ" tạm được thêm vào danh sách cho phép (bằng quyền admin); "khách" thì không
-  const al = await admin.from('pichat_ai_allow').insert({ user_id: users.o }); if (al.error) throw al.error;
+  const al = await admin.from('pichat_ai_allow').insert({ user_id: users.o }); if (al.error) throw new Error('allow: ' + JSON.stringify(al.error));
   const r = await clients.o.from('contacts').insert({ requester_id: users.o, addressee_id: users.n }).select('id').single(); if (r.error) throw r.error;
   await clients.n.from('contacts').update({ status: 'accepted' }).eq('id', r.data.id);
   const dm = (await clients.o.rpc('get_or_create_direct', { other: users.n })).data; convs.push(dm);
@@ -163,7 +163,7 @@ try {
     const ov2 = await M.evaluate(() => document.documentElement.scrollWidth - innerWidth); assert(ov2 <= 0, 'tràn sau khi có thơ');
     await M.screenshot({ path: SHOTS + 'live-ai-tho-mobile.jpg', type: 'jpeg', quality: 80 });
   });
-} catch (e) { fail++; console.log('✖ LỖI chung —', e.stack); }
+} catch (e) { fail++; console.log('✖ LỖI chung —', e.stack || JSON.stringify(e)); }
 finally {
   await b.close().catch(() => {});
   await admin.from('pichat_ai_usage').delete().eq('user_id', users.o || '00000000-0000-0000-0000-000000000000');
