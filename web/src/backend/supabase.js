@@ -228,6 +228,29 @@ export async function createSupabaseBackend() {
     async pushDevices() { return ok(await sb.from('push_subscriptions').select('id,endpoint,user_agent,created_at,last_ok_at').order('created_at', { ascending: false })); },
     async getNotifySettings() { const r = ok(await sb.from('notification_settings').select('enabled,preview,sound,calls,groups').maybeSingle()); return { enabled: true, preview: true, sound: true, calls: true, groups: true, ...(r || {}) }; },
     async setNotifySettings(patch) { ok(await sb.from('notification_settings').upsert({ user_id: user.id, ...patch, updated_at: new Date().toISOString() }, { onConflict: 'user_id' })); },
+    // ── Trợ lý Pi AI: khoá Gemini nằm ở Edge Function pichat-ai, trình duyệt chỉ gọi hàm bằng phiên đăng nhập ──
+    async aiStatus() { try { const { data, error } = await sb.rpc('pichat_ai_status'); if (error) return { allowed: false }; return data || { allowed: false }; } catch { return { allowed: false }; } },
+    async aiStream(body, { onText, signal } = {}) {
+      const tok = await token();
+      const r = await fetch(`${URL_}/functions/v1/pichat-ai`, { method: 'POST', signal, headers: { 'Content-Type': 'application/json', Authorization: 'Bearer ' + tok, apikey: KEY }, body: JSON.stringify(body) });
+      const ct = r.headers.get('content-type') || '';
+      if (!r.ok || !ct.includes('text/event-stream')) { const j = await r.json().catch(() => ({})); throw Object.assign(new Error(j.message || 'AI đang bận, thử lại sau nhé.'), { status: r.status, code: j.error }); }
+      const rd = r.body.getReader(), dec = new TextDecoder(); let buf = '', model = '', out = '';
+      for (;;) {
+        const { done, value } = await rd.read(); if (done) break;
+        buf += dec.decode(value, { stream: true });
+        let i; while ((i = buf.indexOf('\n\n')) >= 0) {
+          const line = buf.slice(0, i).trim(); buf = buf.slice(i + 2);
+          if (!line.startsWith('data:')) continue;
+          let j; try { j = JSON.parse(line.slice(5)); } catch { continue; }
+          if (j.t) { out += j.t; onText?.(j.t, out); } else if (j.error) throw Object.assign(new Error(j.message || 'AI lỗi'), { code: j.error }); else if (j.done) model = j.model || '';
+        }
+      }
+      return { text: out, model };
+    },
+    async aiChatHistory() { return ok(await sb.from('pichat_ai_chat').select('id,role,content,created_at').order('created_at', { ascending: false }).limit(60)).reverse(); },
+    async aiChatAdd(role, content) { return ok(await sb.from('pichat_ai_chat').insert({ user_id: user.id, role, content }).select('id,role,content,created_at').single()); },
+    async aiChatClear() { ok(await sb.from('pichat_ai_chat').delete().eq('user_id', user.id)); },
     async testPush() { const { data, error } = await sb.functions.invoke('pichat-push', { body: { type: 'test' } }); if (error) throw error; return data; },
     // ── bình chọn (007) ──
     async votePoll(msg, opts) { ok(await sb.rpc('vote_poll', { msg, opts })); },

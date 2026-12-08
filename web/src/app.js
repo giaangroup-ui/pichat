@@ -16,6 +16,7 @@ import { SOUNDS, SLOTS, getSoundPrefs, setSoundPrefs, setCustomSound, customName
 import { setIncomingRing } from './sound.js';
 import { makeVideoPoster, isVideoAttachment, isVideoPreview, videoLabel } from './video.js';
 import { presenceText, exactStamp } from './time.js';
+import { openAiSheet, renderAiChat } from './ai.js';
 import { isDesktop, sendStatus, sendNewMessage, initDesktop, showDownload, DOWNLOAD_URL } from './desktop.js';
 
 const REACTS = ['❤️', '👍', '😆', '😮', '😭', '😡'];
@@ -175,6 +176,26 @@ export function startApp(api, root, user) {
     else toast('Đóng thẻ trình duyệt để thoát — PiChat vẫn giữ đăng nhập cho lần sau.');
   }
   // ───── Thông báo (cài đặt đồng bộ máy chủ + thiết bị) ─────
+  // ───── Trợ lý Pi AI (chỉ chủ dự án; quyền do máy chủ quyết định) ─────
+  const aiOn = () => !!S.ai?.allowed;
+  function syncAi() { document.querySelectorAll('.ai-btn').forEach((b) => { b.hidden = !aiOn(); }); if (S.tab === 'chats' && !S.filter) renderChats(); }
+  function aiContext() { const c = convById(S.active); return (S.msgs.get(S.active) || []).filter((m) => m.type === 'text' && m.body && !m.recalled_at).slice(-10).map((m) => ({ me: m.sender_id === S.me.id, name: m.sender_id === S.me.id ? 'Tôi' : nameOf(m.sender_id), text: m.body })); }
+  function openAi() {
+    if (!aiOn()) return;
+    openAiSheet({ api, getText: () => T.input?.value || '', getContext: S.active ? aiContext : null, onUse: (t) => { T.input.value = t; autosize(true); updateSendBtn(); updateFxSuggest(); T.input.focus(); T.input.setSelectionRange(t.length, t.length); toast('Đã đưa vào ô soạn tin. Bấm Gửi khi bạn ưng ý.'); } });
+  }
+  let aiChat = null;
+  function showAi() {
+    if (!aiOn()) { location.hash = ''; return; }
+    S.typingCh?.close(); S.typingCh = null; S.active = null; setSide(false); document.body.classList.add('in-thread');
+    aiChat?.destroy(); aiChat = renderAiChat(threadEl, { api, onBack: () => { location.hash = ''; }, popMenu });
+    renderList();
+  }
+  function aiSection() {
+    if (!aiOn()) return null;
+    return h('div', { class: 'set-sec', id: 'ai-sec' }, h('h4', {}, 'Trợ lý Pi AI'),
+      h('p', { class: 'muted sm' }, 'Nút ✨ trong ô soạn tin giúp viết hay hơn, trau chuốt, làm thơ… Nội dung bạn gửi cho AI được xử lý bởi Google Gemini (chỉ khi bạn bấm). Tính năng này chỉ dành cho chủ dự án, tối đa 30 lượt mỗi giờ.'));
+  }
   function presenceSection() {
     const on = S.me?.show_activity !== false;
     return h('div', { class: 'set-sec', id: 'presence-sec' }, h('h4', {}, 'Trạng thái truy cập'),
@@ -281,6 +302,7 @@ export function startApp(api, root, user) {
       notifySection(draw),
       presenceSection(),
       fxSection(),
+      aiSection(),
       desktopSection(),
       h('div', { class: 'set-sec', id: 'retention-note' }, h('h4', {}, 'Lưu trữ tệp'),
         h('p', { class: 'muted sm' }, `Ảnh, video, tệp và tin nhắn thoại trong trò chuyện được lưu ${keepDays} ngày, sau đó tự động xoá (tin nhắn chữ vẫn giữ). Cloud của tôi lưu vĩnh viễn.`)),
@@ -467,9 +489,12 @@ export function startApp(api, root, user) {
           ['bellOff', 'Đã tắt thông báo', () => { S.category = 'muted'; renderChats(); }, '', S.category === 'muted'],
         ]) }, catLabel, ic('down')),
         h('button', { class: 'icon-btn sm', 'aria-label': 'Thêm', title: 'Thêm', onclick: (e) => popMenu(e.currentTarget, [['check', 'Đánh dấu đã đọc tất cả', markAllRead]]) }, ic('more'))),
-      h('div', { class: 'conv-list', role: 'list' }, items.length ? items.map(convItem)
-        : h('div', { class: 'empty' }, h('div', { class: 'empty-ic' }, ic('chat')), h('p', {}, S.listTab === 'unread' ? 'Không có tin nhắn chưa đọc' : 'Chưa có hội thoại nào'), S.listTab === 'all' ? h('button', { class: 'btn primary', onclick: () => { S.tab = 'contacts'; renderList(); } }, 'Tìm bạn bè') : null)));
+      h('div', { class: 'conv-list', role: 'list' }, aiOn() && S.listTab === 'all' && S.category === 'all' ? aiRow() : null, ...(items.length ? items.map(convItem)
+        : [h('div', { class: 'empty' }, h('div', { class: 'empty-ic' }, ic('chat')), h('p', {}, S.listTab === 'unread' ? 'Không có tin nhắn chưa đọc' : 'Chưa có hội thoại nào'), S.listTab === 'all' ? h('button', { class: 'btn primary', onclick: () => { S.tab = 'contacts'; renderList(); } }, 'Tìm bạn bè') : null)])));
   }
+  const aiRow = () => h('div', { class: 'conv-item ai-row' + (location.hash === '#/ai' ? ' on' : ''), id: 'ai-row', role: 'listitem', tabindex: 0, onclick: () => { location.hash = '/ai'; }, onkeydown: (e) => e.key === 'Enter' && (location.hash = '/ai') },
+    h('div', { class: 'avatar ai-ava', style: '--s:48px' }, ic('sparkle')),
+    h('div', { class: 'conv-main' }, h('div', { class: 'conv-top' }, h('span', { class: 'conv-name' }, 'Trợ lý Pi AI')), h('div', { class: 'conv-bottom' }, h('span', { class: 'conv-snippet' }, 'Nhờ AI viết hộ, làm thơ, trả lời câu hỏi…'))));
   function markAllRead() { S.convs.forEach((c) => { if (c.unread || c.marked_unread) { c.unread = 0; clearDotCounts(c); if (c.marked_unread) setPrefs(c, { marked_unread: false }); api.mark(c.id, true).catch(() => {}); } }); renderList(); renderBadges(); toast('Đã đánh dấu đã đọc tất cả'); }
 
   // tìm kiếm: liên hệ / trò chuyện (ẩn: đúng tên → PIN) / tin nhắn / file
@@ -823,6 +848,8 @@ export function startApp(api, root, user) {
       h('button', { class: 'x', id: 'fx-suggest-no', type: 'button', 'aria-label': 'Không', onclick: () => { T.fxDismiss = true; updateFxSuggest(); } }, '✕'));
     T.fxBtn = iconBtn('heart', 'Hiệu ứng tin nhắn (hôn, hoa, pháo hoa…)', (e) => fxMenu(e.currentTarget), 'fx-btn');
     T.fxBtn.id = 'fx-btn';
+    T.aiBtn = iconBtn('sparkle', 'Trợ lý AI: viết hay hơn, làm thơ…', openAi, 'ai-btn tool-ai'); T.aiBtn.id = 'ai-btn'; T.aiBtn.hidden = !aiOn();
+    T.aiBtnM = iconBtn('sparkle', 'Trợ lý AI', openAi, 'ai-btn ai-btn-m mobile-only'); T.aiBtnM.id = 'ai-btn-m'; T.aiBtnM.hidden = !aiOn();
     T.like = h('button', { class: 'icon-btn like-send', 'aria-label': 'Gửi nhanh biểu tượng thích', title: 'Gửi 👍', onclick: () => sendQuick('👍') }, h('span', { class: 'like-emoji' }, '👍'));
     T.mic = h('button', { class: 'icon-btn mic-btn', 'aria-label': 'Ghi âm', title: 'Ghi âm tin nhắn thoại', onclick: startRecord }, ic('mic'));
     T.img = h('input', { type: 'file', accept: 'image/*,video/*', multiple: true, hidden: true, id: 'pick-image', onchange: (e) => sendFiles(e.target.files, 'image') });
@@ -837,6 +864,7 @@ export function startApp(api, root, user) {
       !c?.is_self ? iconBtn('card', 'Gửi danh thiếp', sendContactCard, 'tool-card') : null,
       canShot ? h('span', { class: 'tool-split' }, iconBtn('crop', 'Chụp màn hình', () => screenshot(false), 'tool-shot'), iconBtn('down', 'Tuỳ chọn chụp màn hình', (e) => popMenu(e.currentTarget, [['crop', 'Chụp màn hình', () => screenshot(false)], ['eyeOff', 'Chụp và ẩn cửa sổ PiChat (gợi ý chọn cửa sổ khác)', () => screenshot(true)]]), 'tool-caret')) : null,
       T.fxBtn,
+      T.aiBtn,
       iconBtn('format', 'Định dạng tin nhắn', toggleFormat, 'tool-format'),
       iconBtn('zap', 'Tin nhắn nhanh', quickMenu, 'tool-quick'),
       iconBtn('more', 'Thêm', moreMenu, 'tool-more'));
@@ -844,6 +872,7 @@ export function startApp(api, root, user) {
     T.row = h('div', { class: 'composer-row' },
       iconBtn('sticker', 'Sticker và emoji', () => togglePanel(), 'mobile-only panel-btn'),
       T.input,
+      T.aiBtnM,
       iconBtn('smile', 'Biểu tượng cảm xúc', () => togglePanel('emoji'), 'emoji-btn'),
       iconBtn('more', 'Thêm công cụ', () => T.composer.classList.toggle('tools-open'), 'mobile-only tools-toggle'),
       iconBtn('image', 'Gửi ảnh', () => T.img.click(), 'mobile-only'),
@@ -1722,7 +1751,7 @@ export function startApp(api, root, user) {
   navigator.serviceWorker?.addEventListener('message', onSwMsg);
   function route() {
     const m = /^#\/c\/([\w-]+)/.exec(location.hash);
-    if (m) showConv(m[1]); else if (S.active || document.body.classList.contains('in-thread')) closeConv();
+    if (location.hash === '#/ai') { if (S.ai) showAi(); else api.aiStatus().then((st) => { S.ai = st; syncAi(); showAi(); }); } else if (m) showConv(m[1]); else if (S.active || document.body.classList.contains('in-thread')) closeConv();
   }
   addEventListener('hashchange', route);
   // bàn phím ảo mở/đóng làm đổi chiều cao: nếu đang xem cuối cuộc trò chuyện thì giữ nguyên ở cuối
@@ -1745,6 +1774,7 @@ export function startApp(api, root, user) {
     } else { S.me = await api.me(); cacheProfiles([S.me]); renderEmptyThread(); }
     initDesktop({ openConv: (id) => openConv(id), setMute: (until) => setMuteUntil(until) });
     setIncomingRing(() => { if (!S.notif.sound || soundMuted()) return 'off'; const id = getSoundPrefs().call; if (id === 'pichat') return null; if (id === 'off') return 'off'; playSound('call', { loop: true, force: true }); return { stop: stopSound }; });
+    api.aiStatus().then((st) => { S.ai = st; syncAi(); if (location.hash === '#/ai') showAi(); }).catch(() => {});
     await Promise.all([loadConvs(convP), loadContacts(), loadNotify()]);
     refreshPush(api).then((on) => { S.pushOn = on; });
     S.convs.filter((c) => c.unread > 0).forEach((c) => api.mark(c.id, false).catch(() => {}));

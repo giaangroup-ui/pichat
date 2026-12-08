@@ -469,3 +469,24 @@ test("hiệu ứng tin nhắn (011): chỉ 'love'/'petals'/'fireworks' trên tin
   assert.equal((await rows(B, "select effect from messages where id=$1", [id]))[0].effect, 'love', 'thành viên khác thấy hiệu ứng');
   assert.equal((await rows(D, "select effect from messages where id=$1", [id])).length, 0, 'người ngoài không thấy tin');
 });
+
+test("AI (015): danh sách cho phép + giới hạn 30 lượt/giờ + lịch sử riêng", async () => {
+  await db.query("insert into pichat_ai_allow(user_id) values ($1)", [A]); // admin thêm chủ dự án
+  assert.equal((await rows(A, "select pichat_ai_status() s"))[0].s.allowed, true);
+  assert.equal((await rows(B, "select pichat_ai_status() s"))[0].s.allowed, false, "người thường không được phép");
+  assert.equal((await rows(B, "select * from pichat_ai_allow")).length, 0, "không thấy danh sách của người khác");
+  await rejects(as(db, B, "insert into pichat_ai_allow(user_id) values ($1)", [B]), DENY);
+  assert.equal((await rows(B, "select pichat_ai_take('better', 30) r"))[0].r.reason, "forbidden");
+  for (let i = 0; i < 30; i++) assert.equal((await rows(A, "select pichat_ai_take('better', 30) r"))[0].r.ok, true);
+  const lim = (await rows(A, "select pichat_ai_take('better', 30) r"))[0].r;
+  assert.equal(lim.ok, false); assert.equal(lim.reason, "rate_limited"); assert.ok(lim.retry_after > 0);
+  await rejects(as(db, A, "insert into pichat_ai_usage(user_id) values ($1)", [A]), DENY);
+  await rejects(as(db, A, "delete from pichat_ai_usage"), DENY);
+  await as(db, A, "insert into pichat_ai_chat(user_id, role, content) values ($1,'user','xin chào')", [A]);
+  assert.equal((await rows(A, "select * from pichat_ai_chat")).length, 1);
+  assert.equal((await rows(B, "select * from pichat_ai_chat")).length, 0, "người khác không đọc được lịch sử AI");
+  await rejects(as(db, B, "insert into pichat_ai_chat(user_id, role, content) values ($1,'user','x')", [B]), DENY);
+  await rejects(as(db, B, "insert into pichat_ai_chat(user_id, role, content) values ($1,'user','x')", [A]), DENY);
+  assert.equal((await db.query("select * from pichat_ai_chat")).rows.length, 1);
+  await rejects(as(db, null, "select * from pichat_ai_chat"), DENY);
+});

@@ -252,6 +252,11 @@ export async function createDemoBackend() {
     async pushDevices() { const x = localStorage.getItem('pichat-demo-push:' + uid); return x ? [JSON.parse(x)] : []; },
     async getNotifySettings() { let r = {}; try { r = JSON.parse(localStorage.getItem('pichat-demo-notif:' + uid) || '{}'); } catch {} return { enabled: true, preview: true, sound: true, calls: true, groups: true, ...r }; },
     async setNotifySettings(patch) { const cur = await api.getNotifySettings(); localStorage.setItem('pichat-demo-notif:' + uid, JSON.stringify({ ...cur, ...patch })); },
+    async aiStatus() { return { allowed: false }; },
+    async aiStream() { throw new Error('AI không có trong bản demo'); },
+    async aiChatHistory() { return []; },
+    async aiChatAdd() { return null; },
+    async aiChatClear() {},
     async testPush() { return { recipients: 0, sent: 0, demo: true }; },
     async votePoll(msg, opts) {
       const s = load(); const m = s.messages.find((x) => x.id === msg); if (!m || !isMember(s, m.conversation_id)) fail('not a member');
