@@ -71,7 +71,7 @@ try {
     await clients.b.rpc('mark_conversation', { conv: g, seen: true });
     await B.evaluate(() => { location.hash = ''; }); await waitDot(B, 'green');
     const m = await clients.a.from('messages').insert({ conversation_id: dm, sender_id: users.a, type: 'call_log', meta: { kind: 'voice', status: 'missed' } }); if (m.error) throw m.error;
-    await waitDot(B, 'red');
+    try { await waitDot(B, 'red'); } catch (e) { console.log('DBG', JSON.stringify(await B.evaluate(() => ({ dot: document.documentElement.dataset.dot, hash: location.hash, convs: [...document.querySelectorAll('.conv-item')].map((x) => x.textContent.slice(0, 60)) })))); throw e; }
     await B.click('#rail-gear'); await B.waitForFunction(() => [...document.querySelectorAll('.ctx-menu [role=menuitem]')].some((x) => x.textContent.includes('Cài đặt')));
     await B.evaluate(() => [...document.querySelectorAll('.ctx-menu [role=menuitem]')].find((x) => x.textContent.includes('Cài đặt')).click());
     await B.waitForSelector('#dot-legend #dot-toggle, #dot-legend'); await B.waitForSelector('#dot-toggle');
