@@ -451,3 +451,15 @@ body.in-thread .shell { grid-template-rows: 1fr; }
 .expired-card { display: flex; align-items: center; gap: 12px; min-width: 220px; max-width: 280px; padding: 12px 14px; border-radius: 12px; background: var(--hover, #ffffff12); border: 1px dashed var(--line); color: var(--muted, #9aa3b2); }
 .expired-ic { flex: none; width: 40px; height: 40px; border-radius: 10px; display: grid; place-items: center; background: var(--line); opacity: .8; }
 .expired-txt { display: flex; flex-direction: column; gap: 2px; min-width: 0; } .expired-txt b { font-weight: 500; color: var(--text, inherit); overflow-wrap: anywhere; }
+/* chấm màu trạng thái: đỏ = gấp, vàng = bình thường, xanh = an nhiên */
+.sdot { display: inline-grid; place-items: center; flex: none; width: 12px; height: 12px; border-radius: 50%; font-style: normal; font-size: 9px; font-weight: 700; line-height: 1; box-sizing: content-box; }
+.sdot.red { background: #e53935; color: #fff; } .sdot.yellow { background: #fbc02d; color: #3e2f00; } .sdot.green { background: #43a047; }
+.sdot:not(:empty) { min-width: 16px; width: auto; height: 16px; padding: 0 4px; border-radius: 9px; }
+.rail-ava, .bottom-tabs .tab { position: relative; }
+.sdot.ava-dot { position: absolute; right: 0; bottom: 0; width: 13px; height: 13px; border: 2px solid var(--rail, #0b3fd6); border-radius: 50%; }
+.sdot.conv-dot { width: 9px; height: 9px; margin: 0 6px; align-self: center; }
+.badge.lv-red { background: #e53935; } .badge.lv-yellow { background: #fbc02d; color: #3e2f00; }
+.tab-badge.sdot-badge[data-level="red"] { background: #e53935; color: #fff; }
+.tab-badge.sdot-badge[data-level="yellow"] { background: #fbc02d; color: #3e2f00; }
+.dot-legend { display: flex; flex-direction: column; gap: 6px; padding: 10px 0 4px; border-top: 1px solid var(--line); margin-top: 6px; }
+.dot-legend-row { display: flex; align-items: center; gap: 10px; }

@@ -215,7 +215,11 @@ export async function createDemoBackend() {
         return { ...c, my_role: cm.role, is_self: c.id.startsWith('self-'), pinned_at: pf.pinned_at || null, muted_until: pf.muted_until || null, hidden: !!pf.hidden, marked_unread: !!pf.marked_unread, cleared_at: pf.cleared_at || null,
           members: s.members.filter((m) => m.conversation_id === c.id).map((m) => ({ ...profile(s, m.user_id), role: m.role })),
           last_message: lm ? { ...lm, file_name: lm.attachment?.name } : null,
-          unread: vis.filter((m) => m.sender_id !== uid && m.type !== 'system' && m.created_at > lastRead).length };
+          unread: vis.filter((m) => m.sender_id !== uid && m.type !== 'system' && m.created_at > lastRead).length,
+          ...(() => { const un = vis.filter((m) => m.sender_id !== uid && m.type !== 'system' && m.created_at > lastRead);
+            return { urgent_unread: un.filter((m) => m.meta?.priority === 'urgent' && !m.recalled_at).length,
+              mention_unread: un.filter((m) => !m.recalled_at && (m.meta?.mentions || []).some((x) => x.id === uid || x.id === 'all')).length,
+              missed_calls: un.filter((m) => m.type === 'call_log' && ['missed', 'cancelled'].includes(m.meta?.status)).length }; })() };
       }).sort((a, b) => (b.pinned_at || '').localeCompare(a.pinned_at || '') || b.last_message_at.localeCompare(a.last_message_at));
     },
     async getOrCreateDirect(other) {

@@ -77,6 +77,11 @@ PICHAT_ENV=/đường/dẫn/env node qa/live-push.mjs   # thông báo đẩy th�
     Logic chọn nằm trong SQL (`retention_select`, migration `009_retention.sql`): chỉ bucket `chat`, đường dẫn `conv/…`, loại **Cloud của tôi**, avatars, sticker/app assets; không bao giờ xoá dòng tin nhắn hay chữ.
     Xoá qua Storage API (service role phía máy chủ, theo lô 100, tối đa 2000 tệp/đêm, chạy lại an toàn), xoá xong mới đánh dấu `messages.attachment_expired_at` và bỏ `path`
     → app hiện "Ảnh/Video/File/Tin nhắn thoại đã hết hạn". Chạy thử không xoá: POST `{"type":"dry_run"}` tới hàm (kèm khoá) → `{files, bytes}`. Test thật: `qa/live-retention.mjs`.
+  - v0.6.3: **Chấm màu trạng thái kiểu Zalo.** Đỏ (#e53935) = gấp: có tin khẩn cấp (menu "…" cạnh ô soạn → *Đánh dấu tin khẩn cấp*), được @nhắc tên/@All, hoặc cuộc gọi nhỡ chưa xem.
+    Vàng (#fbc02d) = có tin chưa đọc khác (hội thoại đã tắt thông báo không tính, trừ @nhắc). Xanh (#43a047) = không có gì chưa đọc.
+    Migration `010_status_dot.sql`: `list_conversations` thêm `urgent_unread`, `mention_unread`, `missed_calls`; kiểm tra meta tin gọi. Hiện ở: favicon tab (logo + chấm + số), tiêu đề "(3)",
+    thanh trái Tin nhắn, danh sách trò chuyện, ảnh đại diện góc trên (chấm xanh khi yên). Cài đặt → Thông báo: chú thích 3 màu + công tắc bật/tắt (lưu trên thiết bị).
+    Thông báo đẩy: biểu tượng lớn có chấm đỏ/vàng, biểu tượng nhỏ đơn sắc Android, tiêu đề "🔴 Gấp:" và giữ trên màn hình khi gấp. Test: `tests/status.test.mjs`, `qa/live-dot.mjs`.
 - **Logo:** `python3 web/scripts/gen-icons.py <logo.png>` sinh favicon/apple-touch/PWA/maskable và cập nhật theme-color.
 
 ## Còn thiếu (cần chủ dự án)

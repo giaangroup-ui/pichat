@@ -81,8 +81,9 @@ async function onMessage(id: string) {
     if (p?.muted_until && new Date(p.muted_until).getTime() > now && !tagged) return null;
     const show = s.preview && !p?.hidden;
     const text = cut(snippet(m));
+    const urgent = tagged || m.meta?.priority === 'urgent';
     return {
-      kind: 'message', conv: m.conversation_id, tag: 'c-' + m.conversation_id, url: './#/c/' + m.conversation_id, sound: s.sound,
+      kind: 'message', conv: m.conversation_id, tag: 'c-' + m.conversation_id, url: './#/c/' + m.conversation_id, sound: s.sound, level: urgent ? 'red' : 'yellow',
       title: show ? (group ? (conv?.title || 'Nhóm') : name) : 'PiChat',
       body: show ? `${tagged ? '[Nhắc đến bạn] ' : ''}${group ? name + ': ' : ''}${text}` : 'Bạn có tin nhắn mới',
     };
@@ -95,7 +96,7 @@ async function onCall(id: string) {
   const { data: caller } = await db.from('profiles').select('display_name').eq('id', c.caller_id).single();
   const set = await settingsOf([c.callee_id]);
   return sendTo([c.callee_id], (u) => (set(u).calls ? {
-    kind: 'call', conv: c.conversation_id, tag: 'call-' + c.id, url: './#/c/' + c.conversation_id, sound: true,
+    kind: 'call', conv: c.conversation_id, tag: 'call-' + c.id, url: './#/c/' + c.conversation_id, sound: true, level: 'red',
     title: `Cuộc gọi đến từ ${caller?.display_name ?? 'ai đó'}`, body: `Cuộc gọi ${c.kind === 'video' ? 'video' : 'thoại'} — chạm để mở PiChat`,
   } : null), 40, 'high');
 }

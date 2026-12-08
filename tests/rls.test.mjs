@@ -431,3 +431,28 @@ test("retention: chọn tệp > 90 ngày; loại Cloud của tôi, avatars/stick
   await db.query("set role service_role"); const r = await db.query("select count(*)::int n from retention_select(10)"); await db.query("reset role");
   assert.equal(r.rows[0].n, 1);
 });
+
+test("status dot: đếm tin khẩn cấp / @nhắc (kể cả @All) / cuộc gọi nhỡ chưa đọc; hết khi đã đọc; thu hồi không tính; người khác không thấy; meta cuộc gọi sai bị chặn", async () => {
+  const mine = async (u, conv) => (await rows(u, "select unread, urgent_unread, mention_unread, missed_calls from list_conversations() where id=$1", [conv]))[0];
+  const ins = (u, type, meta, body = 'x') => db.query("insert into messages(conversation_id, sender_id, type, body, meta) values ($1,$2,$3,$4,$5::jsonb) returning id", [grp, u, type, type === 'call_log' ? null : body, meta && JSON.stringify(meta)]).then((r) => r.rows[0].id);
+  await db.query("insert into message_reads(conversation_id,user_id,last_read_at) values ($1,$2,now()) on conflict (conversation_id,user_id) do update set last_read_at=now()", [grp, B]);
+  await db.query("select pg_sleep(0.01)");
+  await ins(A, 'text', null);
+  await db.query("select pg_sleep(0.01)");
+  assert.deepEqual(await mine(B, grp), { unread: 1, urgent_unread: 0, mention_unread: 0, missed_calls: 0 });
+  const u1 = await ins(A, 'text', { priority: 'urgent' });
+  await ins(A, 'text', { mentions: [{ id: B, name: 'B' }] });
+  await ins(A, 'text', { mentions: [{ id: 'all', name: 'All' }] });
+  await ins(A, 'call_log', { kind: 'voice', status: 'missed' });
+  await ins(A, 'call_log', { kind: 'video', status: 'ended' });
+  await ins(A, 'text', { priority: 'important' });
+  const r = await mine(B, grp);
+  assert.deepEqual([r.urgent_unread, r.mention_unread, r.missed_calls], [1, 2, 1]);
+  await db.query("update messages set recalled_at=now(), body=null where id=$1", [u1]);
+  assert.equal((await mine(B, grp)).urgent_unread, 0, 'tin khẩn cấp đã thu hồi không tính');
+  const a = await mine(A, grp); assert.deepEqual([a.urgent_unread, a.mention_unread, a.missed_calls], [0, 0, 0], 'tin của chính mình không tính');
+  await db.query("insert into message_reads(conversation_id,user_id,last_read_at) values ($1,$2,now()) on conflict (conversation_id,user_id) do update set last_read_at=now()", [grp, B]);
+  const r2 = await mine(B, grp); assert.deepEqual([r2.unread, r2.urgent_unread, r2.mention_unread, r2.missed_calls], [0, 0, 0, 0], 'đã đọc thì hết');
+  await rejects(db.query("insert into messages(conversation_id, sender_id, type, meta) values ($1,$2,'call_log',$3::jsonb)", [grp, A, JSON.stringify({ kind: 'fax', status: 'missed' })]), /invalid call log/);
+  await rejects(as(db, null, "select * from list_conversations()"), /permission denied/i);
+});

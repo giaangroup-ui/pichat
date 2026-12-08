@@ -11,6 +11,8 @@ import { pinDialog } from './zalo/pin.js';
 import { fold } from './zalo/emoji.js';
 import { getTheme, setTheme } from './theme.js';
 import { pushState, enablePush, disablePush, refreshPush, setBadge, isIOS, isStandalone } from './push.js';
+import { statusOf as dotStatusOf, convLevel, dotEnabled, setDotEnabled, DOT_LABELS } from './status.js';
+import { setFavicon } from './favicon.js';
 
 const REACTS = ['❤️', '👍', '😆', '😮', '😭', '😡'];
 const FOREVER = '9999-12-31T00:00:00.000Z';
@@ -48,8 +50,6 @@ export function startApp(api, root) {
     S.convs = await api.listConversations();
     S.convs.forEach((c) => cacheProfiles(c.members));
     sortConvs();
-    const unread = totalUnread();
-    document.title = unread ? `(${unread}) PiChat` : 'PiChat';
     renderList(); renderBadges();
     if (S.active) { renderThreadHead(); if (S.side) renderSide(); }
   }
@@ -85,15 +85,24 @@ export function startApp(api, root) {
   const listEl = $('#list', shell), threadEl = $('#thread', shell), sideEl = $('#side', shell);
 
   function renderTabs() { shell.querySelectorAll('.tab[data-tab]').forEach((b) => b.classList.toggle('on', b.dataset.tab === S.tab)); }
+  const dotEl = (level, cls = '', n = 0) => h('i', { class: `sdot ${level} ${cls}`, 'data-level': level, 'aria-label': DOT_LABELS[level], title: DOT_LABELS[level] }, n > 0 && level !== 'green' ? (n > 99 ? '99+' : String(n)) : null);
   function renderBadges() {
     const unread = totalUnread();
-    setBadge(unread);
+    const st = dotStatusOf(S.convs, { activeId: S.active }), on = dotEnabled();
+    S.status = st;
+    setBadge(st.level === 'green' ? 0 : st.count);
+    setFavicon(st.level, st.count, on);
+    const cnt = on && st.level !== 'green' ? st.count : unread;
+    document.title = cnt ? `(${cnt}) PiChat` : 'PiChat';
     const req = S.contacts.filter((c) => c.incoming && c.status === 'pending').length;
     shell.querySelectorAll('.tab[data-tab]').forEach((b) => {
-      const n = b.dataset.tab === 'chats' ? unread : b.dataset.tab === 'contacts' ? req : 0;
+      const chats = b.dataset.tab === 'chats';
+      const n = chats ? (on && st.level !== 'green' ? st.count : unread) : b.dataset.tab === 'contacts' ? req : 0;
       const bd = b.querySelector('.tab-badge'); bd.hidden = !n; bd.textContent = n > 99 ? '99+' : n;
+      bd.classList.toggle('sdot-badge', on && chats && !!n); bd.dataset.level = on && chats ? st.level : '';
     });
-    $('#rail-ava', shell).replaceChildren(avatar(S.me, 44));
+    const ava = $('#rail-ava', shell);
+    ava.replaceChildren(...[avatar(S.me, 44), on && st.level === 'green' ? dotEl('green', 'ava-dot') : null].filter(Boolean));
   }
 
   // ───────────────────────── menu nổi / sheet ─────────────────────────
@@ -160,6 +169,13 @@ export function startApp(api, root) {
       sw('groups', 'Thông báo tin nhắn nhóm', 'Tắt thì nhóm chỉ báo khi có người @nhắc bạn', off),
       sw('sound', 'Âm thanh thông báo', null),
       sw('calls', 'Thông báo cuộc gọi đến', 'Báo cuộc gọi khi đóng app'),
+      h('div', { class: 'dot-legend', id: 'dot-legend' }, h('b', {}, 'Chấm màu trạng thái'),
+        ...[['red', 'Đỏ — gấp: có tin khẩn cấp, được @nhắc tên (kể cả @All) hoặc cuộc gọi nhỡ chưa xem'],
+            ['yellow', 'Vàng — bình thường: có tin nhắn chưa đọc'],
+            ['green', 'Xanh — an nhiên bình an: không có gì chưa đọc']].map(([lv, t]) => h('div', { class: 'dot-legend-row' }, h('i', { class: 'sdot ' + lv }), h('span', { class: 'sm' }, t))),
+        h('p', { class: 'muted sm' }, 'Hiện trên biểu tượng tab trình duyệt (kèm số) và trong app. Biểu tượng app đã cài trên Windows/Android/iPhone do hệ điều hành tự tô màu huy hiệu, app không đổi màu được.')),
+      h('label', { class: 'switch-row' }, h('span', { class: 'sw-txt' }, h('b', {}, 'Hiện chấm màu trạng thái')),
+        h('input', { type: 'checkbox', class: 'switch', id: 'dot-toggle', checked: dotEnabled(), onchange: (e) => { setDotEnabled(e.target.checked); renderBadges(); renderList(); } })),
       h('p', { class: 'muted sm' }, 'Tắt thông báo từng trò chuyện: chuột phải (hoặc nhấn giữ) vào trò chuyện → Tắt thông báo (1 giờ, 4 giờ, 8 giờ, đến khi mở lại).'));
     (async () => {
       const st = await pushState(); S.pushOn = st === 'on';
@@ -294,7 +310,7 @@ export function startApp(api, root) {
     const pinned = !!c.pinned_at, muted = isMuted(c);
     popMenu(e.currentTarget || e, [
       [pinned ? 'pin' : 'pin', pinned ? 'Bỏ ghim hội thoại' : 'Ghim hội thoại', () => setPrefs(c, { pinned_at: pinned ? null : new Date().toISOString() }, pinned ? 'Đã bỏ ghim' : 'Đã ghim lên đầu')],
-      unreadOf(c) || c.marked_unread ? ['check', 'Đánh dấu đã đọc', () => { c.unread = 0; setPrefs(c, { marked_unread: false }); api.mark(c.id, true).catch(() => {}); }] : ['unread', 'Đánh dấu chưa đọc', () => setPrefs(c, { marked_unread: true })],
+      unreadOf(c) || c.marked_unread ? ['check', 'Đánh dấu đã đọc', () => { c.unread = 0; clearDotCounts(c); setPrefs(c, { marked_unread: false }); api.mark(c.id, true).catch(() => {}); }] : ['unread', 'Đánh dấu chưa đọc', () => setPrefs(c, { marked_unread: true })],
       muted ? ['bell', 'Bật thông báo', () => setPrefs(c, { muted_until: null }, 'Đã bật thông báo')] : ['bellOff', 'Tắt thông báo', () => muteMenu(e, c)],
       c.hidden ? ['eye', 'Bỏ ẩn trò chuyện', () => setPrefs(c, { hidden: false }, 'Đã bỏ ẩn trò chuyện')] : ['eyeOff', 'Ẩn trò chuyện', () => hideConv(c)],
       '-',
@@ -314,7 +330,7 @@ export function startApp(api, root) {
   async function clearConv(c) {
     if (!confirm(`Xoá hội thoại "${convTitle(c)}"?\n\nToàn bộ lịch sử trò chuyện sẽ bị xoá ở phía bạn. Người khác vẫn giữ tin nhắn.`)) return;
     await setPrefs(c, { cleared_at: new Date().toISOString(), pinned_at: null, marked_unread: false }, 'Đã xoá hội thoại');
-    c.last_message = null; c.unread = 0;
+    c.last_message = null; c.unread = 0; clearDotCounts(c);
     if (S.active === c.id) { S.msgs.set(c.id, []); S.pinned.set(c.id, []); location.hash = ''; }
     renderList();
   }
@@ -326,12 +342,12 @@ export function startApp(api, root) {
     const el = h('div', { class: 'conv-item' + (c.id === S.active ? ' on' : '') + (unread || c.marked_unread ? ' unread' : ''), role: 'listitem', tabindex: 0, 'data-conv': c.id, onclick: (e) => { if (!e.target.closest('.conv-more')) openConv(c.id); }, onkeydown: (e) => e.key === 'Enter' && openConv(c.id) },
       convAvatar(c, 48),
       h('div', { class: 'conv-main' },
-        h('div', { class: 'conv-top' }, h('span', { class: 'conv-name' }, convTitle(c)), h('span', { class: 'conv-time' }, c.last_message ? shortTime(c.last_message.created_at) : '')),
+        h('div', { class: 'conv-top' }, h('span', { class: 'conv-name' }, convTitle(c)), dotEnabled() && convLevel(c, { activeId: S.active }) === 'red' ? dotEl('red', 'conv-dot') : null, h('span', { class: 'conv-time' }, c.last_message ? shortTime(c.last_message.created_at) : '')),
         h('div', { class: 'conv-bottom' },
           h('span', { class: 'conv-prev' + (typing.length ? ' typing' : '') }, tagged ? h('b', { class: 'tag-me' }, '[Nhắc đến bạn] ') : null, typing.length ? 'Đang soạn tin…' : preview(c)),
           c.pinned_at ? h('span', { class: 'conv-flag', title: 'Đã ghim' }, ic('pin')) : null,
           isMuted(c) ? h('span', { class: 'conv-flag', title: 'Đã tắt thông báo' }, ic('bellOff')) : null,
-          unread ? h('b', { class: 'badge' + (isMuted(c) ? ' muted' : '') }, unread > 99 ? '99+' : unread) : c.marked_unread ? h('b', { class: 'badge dot', 'aria-label': 'Chưa đọc' }) : null)),
+          unread ? h('b', { class: 'badge' + (isMuted(c) ? ' muted' : '') + (dotEnabled() && convLevel(c, { activeId: S.active }) ? ' lv-' + convLevel(c, { activeId: S.active }) : '') }, unread > 99 ? '99+' : unread) : c.marked_unread ? h('b', { class: 'badge dot', 'aria-label': 'Chưa đọc' }) : null)),
       h('button', { class: 'conv-more', 'aria-label': 'Tuỳ chọn hội thoại', title: 'Thêm', onclick: (e) => { e.stopPropagation(); convMenu(e, c); } }, ic('more')));
     longPress(el, (e) => convMenu(e.touches ? el : e, c));
     return el;
@@ -378,7 +394,7 @@ export function startApp(api, root) {
       h('div', { class: 'conv-list', role: 'list' }, items.length ? items.map(convItem)
         : h('div', { class: 'empty' }, h('div', { class: 'empty-ic' }, ic('chat')), h('p', {}, S.listTab === 'unread' ? 'Không có tin nhắn chưa đọc' : 'Chưa có hội thoại nào'), S.listTab === 'all' ? h('button', { class: 'btn primary', onclick: () => { S.tab = 'contacts'; renderList(); } }, 'Tìm bạn bè') : null)));
   }
-  function markAllRead() { S.convs.forEach((c) => { if (c.unread || c.marked_unread) { c.unread = 0; if (c.marked_unread) setPrefs(c, { marked_unread: false }); api.mark(c.id, true).catch(() => {}); } }); renderList(); renderBadges(); toast('Đã đánh dấu đã đọc tất cả'); }
+  function markAllRead() { S.convs.forEach((c) => { if (c.unread || c.marked_unread) { c.unread = 0; clearDotCounts(c); if (c.marked_unread) setPrefs(c, { marked_unread: false }); api.mark(c.id, true).catch(() => {}); } }); renderList(); renderBadges(); toast('Đã đánh dấu đã đọc tất cả'); }
 
   // tìm kiếm: liên hệ / trò chuyện (ẩn: đúng tên → PIN) / tin nhắn / file
   let srTimer;
@@ -635,7 +651,7 @@ export function startApp(api, root) {
     await Promise.all([loadReactions(id), loadPolls(id)]);
     renderMessages(true); renderPinned();
     markSeen();
-    c.unread = 0; if (c.marked_unread) setPrefs(c, { marked_unread: false });
+    c.unread = 0; clearDotCounts(c); if (c.marked_unread) setPrefs(c, { marked_unread: false });
     renderList(); renderBadges(); if (S.side) renderSide();
   }
   async function loadPolls(conv) {
@@ -662,7 +678,8 @@ export function startApp(api, root) {
   }
   async function loadPinned(conv) { try { S.pinned.set(conv, await api.pinnedMessages(conv)); if (S.active === conv) { renderPinned(); if (S.side) renderSide(); } } catch {} }
   function closeConv() { S.typingCh?.close(); S.typingCh = null; const was = S.active; S.active = null; if (was && convById(was)?.hidden) S.unlocked.delete(was); document.body.classList.remove('in-thread'); setSide(false); renderEmptyThread(); renderList(); }
-  function markSeen() { if (S.active && document.visibilityState === 'visible') { const c = convById(S.active); if (c) c.unread = 0; api.mark(S.active, true).catch(() => {}); } }
+  const clearDotCounts = (c) => { if (c) c.mention_unread = c.urgent_unread = c.missed_calls = 0; };
+  function markSeen() { if (S.active && document.visibilityState === 'visible') { const c = convById(S.active); if (c) { c.unread = 0; clearDotCounts(c); } api.mark(S.active, true).catch(() => {}); } }
 
   function renderEmptyThread() {
     threadEl.replaceChildren(h('div', { class: 'thread-empty' }, h('div', { class: 'brand-big' }, h('img', { src: 'icons/icon-192.png', alt: '' })), h('h2', {}, 'Chào mừng đến với PiChat'), h('p', { class: 'muted' }, 'Khám phá những tiện ích hỗ trợ làm việc và trò chuyện cùng người thân, bạn bè được tối ưu hoá cho máy tính và điện thoại.'),
@@ -1300,13 +1317,16 @@ export function startApp(api, root) {
       if (incoming && fresh) { clearTyping(m.conversation_id, m.sender_id); if (document.visibilityState === 'visible') markSeen(); else { api.mark(m.conversation_id, false).catch(() => {}); if (loud && S.notif.sound) beep(); } }
     } else if (incoming && fresh) {
       c.unread = (c.unread || 0) + 1;
+      if (tagged) c.mention_unread = (c.mention_unread || 0) + 1;
+      if (m.meta?.priority === 'urgent' && !m.recalled_at) c.urgent_unread = (c.urgent_unread || 0) + 1;
+      if (m.type === 'call_log' && ['missed', 'cancelled'].includes(m.meta?.status)) c.missed_calls = (c.missed_calls || 0) + 1;
       api.mark(m.conversation_id, false).catch(() => {});
       clearTyping(m.conversation_id, m.sender_id);
       if (loud && !c.hidden) {
         if (S.notif.sound) beep();
         const txt = S.notif.preview ? `${tagged ? '[Nhắc đến bạn] ' : ''}${c.type === 'group' ? convTitle(c) + ' · ' : ''}${nameOf(m.sender_id)}: ${snippet(m) || preview(c)}` : 'Bạn có tin nhắn mới';
         toast(txt, { onClick: () => openConv(c.id), icon: avatar(S.profiles.get(m.sender_id) || { display_name: '?' }, 28), cls: 'msg-toast' });
-        if (document.hidden && !S.pushOn && 'Notification' in window && Notification.permission === 'granted') { try { new Notification(S.notif.preview ? convTitle(c) : 'PiChat', { body: S.notif.preview ? `${nameOf(m.sender_id)}: ${snippet(m)}` : 'Bạn có tin nhắn mới', tag: 'c-' + c.id, silent: !S.notif.sound }); } catch {} }
+        if (document.hidden && !S.pushOn && 'Notification' in window && Notification.permission === 'granted') { try { const hot = tagged || m.meta?.priority === 'urgent'; const t0 = S.notif.preview ? convTitle(c) : 'PiChat'; new Notification(hot ? '🔴 Gấp: ' + t0 : t0, { body: S.notif.preview ? `${nameOf(m.sender_id)}: ${snippet(m)}` : 'Bạn có tin nhắn mới', tag: 'c-' + c.id, silent: !S.notif.sound, icon: `icons/icon-192-${hot ? 'red' : 'yellow'}.png`, badge: 'icons/badge-mono.png', requireInteraction: hot }); } catch {} }
       }
     }
     renderList(); renderBadges();

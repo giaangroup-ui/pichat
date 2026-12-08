@@ -1,7 +1,7 @@
 /* PiChat service worker: vỏ app cache-first theo phiên bản, dữ liệu luôn đi mạng. */
 const V = new URL(self.location).searchParams.get('v') || 'dev';
 const CACHE = 'pichat-' + V;
-self.addEventListener('install', (e) => { e.waitUntil(caches.open(CACHE).then((c) => c.addAll(['./', './index.html', './manifest.webmanifest', './favicon.ico', './icons/icon-192.png', './icons/apple-touch-icon.png']).catch(() => {}))); self.skipWaiting(); });
+self.addEventListener('install', (e) => { e.waitUntil(caches.open(CACHE).then((c) => c.addAll(['./', './index.html', './manifest.webmanifest', './favicon.ico', './icons/icon-192.png', './icons/apple-touch-icon.png', './icons/icon-192-red.png', './icons/icon-192-yellow.png', './icons/badge-mono.png']).catch(() => {}))); self.skipWaiting(); });
 self.addEventListener('activate', (e) => { e.waitUntil(caches.keys().then((ks) => Promise.all(ks.filter((k) => k.startsWith('pichat-') && k !== CACHE).map((k) => caches.delete(k)))).then(() => self.clients.claim())); });
 self.addEventListener('fetch', (e) => {
   const u = new URL(e.request.url);
@@ -18,10 +18,12 @@ self.addEventListener('push', (e) => {
     // app đang mở và đang xem → app tự hiện banner trong app, không bật popup hệ thống
     if (cs.some((c) => c.focused && c.visibilityState === 'visible')) { cs.forEach((c) => c.postMessage({ type: 'push', data: d })); return; }
     const call = d.kind === 'call';
-    await self.registration.showNotification(d.title || 'PiChat', {
+    const level = d.level === 'red' || call ? 'red' : 'yellow';
+    const base = d.title || 'PiChat';
+    await self.registration.showNotification(level === 'red' && !call && !base.startsWith('🔴') ? '🔴 Gấp: ' + base : base, {
       body: d.body || 'Bạn có tin nhắn mới', tag: d.tag || 'pichat', renotify: true,
-      icon: 'icons/icon-192.png', badge: 'icons/icon-192.png', data: { url: d.url || './', conv: d.conv || null },
-      silent: d.sound === false, requireInteraction: call, vibrate: d.sound === false ? undefined : call ? [400, 150, 400, 150, 400] : [120],
+      icon: 'icons/icon-192-' + level + '.png', badge: 'icons/badge-mono.png', data: { url: d.url || './', conv: d.conv || null, level },
+      silent: d.sound === false, requireInteraction: call || (level === 'red' && d.kind !== 'test'), vibrate: d.sound === false ? undefined : call ? [400, 150, 400, 150, 400] : [120],
     });
     try { if (self.navigator.setAppBadge) await self.navigator.setAppBadge(); } catch {}
   })());

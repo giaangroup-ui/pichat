@@ -503,6 +503,54 @@ try {
     await sleep(400);
     await shot(A2, '06-desktop.png');
   });
+  await step('chấm màu trạng thái: tin thường → vàng, tin khẩn cấp / @nhắc → đỏ, đọc hết → xanh (favicon + trong app); chú thích trong Cài đặt', async () => {
+    const dot = (p) => p.evaluate(() => document.documentElement.dataset.dot);
+    const favOk = (p) => p.evaluate(() => [...document.querySelectorAll('link[rel~="icon"]')].some((l) => l.href.startsWith('data:image/png')));
+    // B2 ở danh sách, không mở chat nào
+    await B2.evaluate(() => { location.hash = ''; });
+    await B2.reload({ waitUntil: 'networkidle0' }); await B2.waitForSelector('.conv-item');
+    await sleep(400);
+    const start = await dot(B2);
+    await clickConv(A2, 'Minh Thư'); await A2.waitForSelector('.composer-input');
+    await send(A2, 'Tin thường để kiểm tra chấm vàng');
+    await B2.waitForFunction((s0) => document.documentElement.dataset.dot !== s0 || true, {}, start);
+    try { await B2.waitForFunction(() => ['yellow', 'red'].includes(document.documentElement.dataset.dot), { timeout: 10000 }); } catch (e) { console.log('DBG', JSON.stringify({ start, now: await B2.evaluate(() => ({ dot: document.documentElement.dataset.dot, title: document.title, convs: [...document.querySelectorAll('.conv-item')].map((x) => x.querySelector('.conv-name')?.textContent + ':' + (x.querySelector('.badge')?.textContent || '') + ':' + x.className), links: [...document.querySelectorAll('link[rel~=icon]')].map((l) => l.getAttribute('href')?.slice(0, 40)), html: document.documentElement.outerHTML.slice(0, 200) })) })); throw e; }
+    assert(await favOk(B2), 'favicon không được vẽ lại');
+    const mid = await dot(B2);
+    if (mid === 'yellow') {
+      assert(await B2.$('.conv-item .badge.lv-yellow'), 'danh sách không có huy hiệu vàng');
+      // gửi tin khẩn cấp
+      await A2.click('.tool-more'); await clickItem(A2, 'Đánh dấu tin khẩn cấp');
+      await A2.waitForSelector('.prio-bar:not([hidden])');
+      await send(A2, 'Gấp: duyệt bản vẽ ngay');
+      await B2.waitForFunction(() => document.documentElement.dataset.dot === 'red', { timeout: 10000 });
+    }
+    assert((await dot(B2)) === 'red', 'mong đỏ, được ' + (await dot(B2)));
+    await B2.waitForSelector('.conv-item .sdot.conv-dot.red');
+    await sleep(200); await shot(B2, '16-status-red.png');
+    // lưu favicon ra ảnh để xem
+    const saveFav = async (p, name) => { const url = await p.evaluate(() => [...document.querySelectorAll('link[rel~="icon"]')].find((l) => l.href.startsWith('data:image/png'))?.href); if (url) fs.writeFileSync(path.join(SHOTS, name), Buffer.from(url.split(',')[1], 'base64')); };
+    await saveFav(B2, '16-favicon-red.png');
+    // đọc hết
+    await B2.evaluate(() => [...document.querySelectorAll('.conv-item.unread')].length);
+    for (let i = 0; i < 6; i++) {
+      const n = await B2.evaluate(() => { const x = [...document.querySelectorAll('.conv-item')].find((el) => el.querySelector('.badge:not([hidden])')); if (x) x.click(); return !!x; });
+      if (!n) break; await sleep(500);
+    }
+    await B2.evaluate(() => { location.hash = ''; }); await sleep(300);
+    await B2.evaluate(() => [...document.querySelectorAll('.list-top .icon-btn')].find((b) => b.getAttribute('aria-label') === 'Thêm')?.click());
+    await B2.evaluate(() => [...document.querySelectorAll('.ctx-menu [role=menuitem]')].find((b) => b.textContent.includes('Đánh dấu đã đọc tất cả'))?.click());
+    await B2.waitForFunction(() => document.documentElement.dataset.dot === 'green', { timeout: 10000 });
+    await B2.waitForSelector('#rail-ava .sdot.green');
+    await sleep(200); await shot(B2, '17-status-green.png'); await saveFav(B2, '17-favicon-green.png');
+    // chú thích + công tắc
+    await B2.click('#rail-gear'); await clickItem(B2, 'Cài đặt');
+    await B2.waitForSelector('#dot-legend'); await B2.waitForSelector('#dot-toggle');
+    const lg = await B2.$eval('#dot-legend', (e) => e.textContent); assert(/Đỏ — gấp/.test(lg) && /Vàng/.test(lg) && /Xanh/.test(lg), lg);
+    await B2.click('#dot-toggle'); await B2.waitForFunction(() => document.documentElement.dataset.dot === 'off');
+    await B2.click('#dot-toggle'); await B2.waitForFunction(() => document.documentElement.dataset.dot !== 'off');
+    await B2.evaluate(() => document.querySelector('.modal-bg')?.remove());
+  });
   await step('0 lỗi console / page', async () => { assert(!errors.length, errors.join('\n')); });
   console.log('\nWebRTC mobile:', JSON.stringify(qaMobile), '\nWebRTC desktop:', JSON.stringify(qaDesk));
 } catch (e) {
