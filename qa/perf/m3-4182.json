@@ -1,0 +1,94 @@
+{
+  "site": "http://localhost:4182/",
+  "at": "2026-12-08T10:23:23.460Z",
+  "profiles": {
+    "may-tinh": {
+      "loadToListMs": 2637,
+      "listVisibleMs": 2636,
+      "transferKB": 14,
+      "jsKB": 0,
+      "cssKB": 0,
+      "requests": 6,
+      "longTasksInitial": 0,
+      "openChatMs": 414,
+      "openChat": {
+        "longTasks": 0,
+        "longTaskMsTotal": 0,
+        "domNodes": 1939,
+        "msgsInDom": 60
+      },
+      "scroll": {
+        "frames": 178,
+        "avgFps": 60,
+        "p95FrameMs": 16.8,
+        "worstFrameMs": 16.8,
+        "framesOver33ms": 0,
+        "longTasks": 0
+      },
+      "typing": {
+        "slowEvents": 0,
+        "worstEventMs": 0,
+        "longTasks": 0,
+        "longTaskMsTotal": 0
+      },
+      "switchChat": {
+        "firstOpenMs": 468,
+        "backMs": 31,
+        "cachedMs": 31,
+        "longTasks": 0
+      },
+      "realtime30": {
+        "longTasks": 0,
+        "longTaskMsTotal": 0,
+        "listConversationsCalls": 2,
+        "scriptMs": 162,
+        "layoutMs": 171,
+        "styleMs": 54
+      }
+    },
+    "dien-thoai (CPU chậm 4x)": {
+      "loadToListMs": 2089,
+      "listVisibleMs": 2089,
+      "transferKB": 14,
+      "jsKB": 0,
+      "cssKB": 0,
+      "requests": 6,
+      "longTasksInitial": 0,
+      "openChatMs": 441,
+      "openChat": {
+        "longTasks": 2,
+        "longTaskMsTotal": 110,
+        "domNodes": 1917,
+        "msgsInDom": 60
+      },
+      "scroll": {
+        "frames": 178,
+        "avgFps": 59.7,
+        "p95FrameMs": 16.8,
+        "worstFrameMs": 33.4,
+        "framesOver33ms": 1,
+        "longTasks": 0
+      },
+      "typing": {
+        "slowEvents": 163,
+        "worstEventMs": 712,
+        "longTasks": 0,
+        "longTaskMsTotal": 0
+      },
+      "switchChat": {
+        "firstOpenMs": 386,
+        "backMs": 97,
+        "cachedMs": 81,
+        "longTasks": 2
+      },
+      "realtime30": {
+        "longTasks": 4,
+        "longTaskMsTotal": 286,
+        "listConversationsCalls": 2,
+        "scriptMs": 594,
+        "layoutMs": 525,
+        "styleMs": 187
+      }
+    }
+  }
+}

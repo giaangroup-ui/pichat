@@ -42,6 +42,10 @@ try {
   }
   for (let i = 0; i < rows.length; i += 80) { const e = await admin.from('messages').insert(rows.slice(i, i + 80)); if (e.error) throw e.error; }
   await cb.rpc('mark_conversation', { conv: dm, seen: true });
+  const g2 = (await ca.rpc('create_group', { p_title: 'Nhóm đo hiệu năng', member_ids: [users.b] })).data; convs.push(g2);
+  const rows2 = Array.from({ length: 100 }, (_, i) => ({ conversation_id: g2, sender_id: i % 2 ? users.a : users.b, type: 'text', body: 'Tin nhóm ' + i + ' ' + words.slice(0, 2 + (i * 5) % 14).join(' '), created_at: new Date(t0 + 3 * 86400e3 / 4 + i * 60e3).toISOString() }));
+  { const e = await admin.from('messages').insert(rows2); if (e.error) throw e.error; }
+  await cb.rpc('mark_conversation', { conv: g2, seen: true });
 
   const PROFILES = { 'may-tinh': { vp: { width: 1366, height: 800 }, cpu: 1, mobile: false }, 'dien-thoai (CPU chậm 4x)': { vp: { width: 390, height: 844, isMobile: true, hasTouch: true, deviceScaleFactor: 2 }, cpu: 4, mobile: true } };
   for (const [name, P] of LH_ONLY ? [] : Object.entries(PROFILES)) {
@@ -78,6 +82,23 @@ try {
     }));
     const fr = scroll.fr.slice(2); const sum = fr.reduce((a, x) => a + x, 0);
     o.scroll = { frames: fr.length, avgFps: +(1000 / (sum / fr.length)).toFixed(1), p95FrameMs: +pct(fr, 0.95).toFixed(1), worstFrameMs: +Math.max(...fr).toFixed(1), framesOver33ms: fr.filter((x) => x > 33.4).length, longTasks: scroll.lt };
+    // gõ phím trong ô soạn: độ trễ sự kiện (Event Timing) khi chat 60+ tin đang mở
+    await page.evaluate(() => { window.__ev = []; try { new PerformanceObserver((l) => l.getEntries().forEach((e) => { if (/^(keydown|keyup|input|beforeinput|keypress)$/.test(e.name)) window.__ev.push(e.duration); })).observe({ type: 'event', durationThreshold: 16, buffered: false }); } catch {} window.__lt.length = 0; });
+    const typeRun = async (label) => {
+      await page.evaluate(() => { window.__ev.length = 0; window.__lt.length = 0; }); const t1 = await client.send('Performance.getMetrics');
+      await page.focus('.composer-input'); await page.keyboard.type('Gõ thử một câu khá dài để đo độ trễ khi nhập chữ trong khung soạn tin', { delay: 25 }); await sleep(300);
+      const t2 = await client.send('Performance.getMetrics'); const ev = await page.evaluate(() => window.__ev.slice());
+      const r = { slowEvents: ev.length, worstEventMs: Math.round(Math.max(0, ...ev)), longTasks: await page.evaluate(() => window.__lt.length), scriptMs: Math.round((g(t2, 'ScriptDuration') - g(t1, 'ScriptDuration')) * 1000), layoutMs: Math.round((g(t2, 'LayoutDuration') - g(t1, 'LayoutDuration')) * 1000), styleMs: Math.round((g(t2, 'RecalcStyleDuration') - g(t1, 'RecalcStyleDuration')) * 1000), layouts: Math.round(g(t2, 'LayoutCount') - g(t1, 'LayoutCount')), recalcs: Math.round(g(t2, 'RecalcStyleCount') - g(t1, 'RecalcStyleCount')) };
+      await page.$eval('.composer-input', (e) => { e.value = ''; e.dispatchEvent(new Event('input', { bubbles: true })); }); return r;
+    };
+    o.typing = await typeRun();
+    if (process.env.PERF_EXPERIMENT) { const st = await page.addStyleTag({ content: '#msg-list { display: none !important; }' }); o.typingNoList = await typeRun(); await st.evaluate((e) => e.remove()); }
+    // chuyển qua lại giữa 2 cuộc trò chuyện (lần đầu tải từ mạng, lần sau dùng bộ nhớ)
+    const sw = (name) => page.evaluate((n) => new Promise((res) => { const t = performance.now(); const it = [...document.querySelectorAll('.conv-item')].find((x) => x.textContent.includes(n)); it.click(); const iv = setInterval(() => { const ok = document.querySelector('.thread-title b')?.textContent.includes(n) && document.querySelectorAll('.msg').length >= 40; if (ok || performance.now() - t > 8000) { clearInterval(iv); requestAnimationFrame(() => requestAnimationFrame(() => res(ok ? Math.round(performance.now() - t) : -1))); } }, 4); }), name);
+    await page.evaluate(() => { window.__lt.length = 0; });
+    const s1 = await sw('Nhóm đo hiệu năng'); await sleep(600); const s2 = await sw('Hiệu Năng An'); await sleep(600); const s3 = await sw('Nhóm đo hiệu năng'); await sleep(600);
+    o.switchChat = { firstOpenMs: s1, backMs: s2, cachedMs: s3, longTasks: await page.evaluate(() => window.__lt.length) };
+    await sw('Hiệu Năng An'); await sleep(600);
     // 30 tin realtime ập tới khi chat đang mở
     await page.evaluate(() => { window.__lt.length = 0; }); lc = 0; const mA = await client.send('Performance.getMetrics');
     // 30 tin gửi cách nhau 120 ms (không chờ phản hồi lần trước) → đợt tin dồn dập ~3,6 giây

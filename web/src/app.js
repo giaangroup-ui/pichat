@@ -886,7 +886,13 @@ export function startApp(api, root) {
     T.sbar.replaceChildren(h('div', { class: 'search-wrap' }, ic('search'), input), count, iconBtn('up', 'Kết quả trước', () => step(1)), iconBtn('down', 'Kết quả sau', () => step(-1)), h('button', { class: 'btn sm', onclick: toggleChatSearch }, 'Đóng'));
     setTimeout(() => input.focus(), 30);
   }
-  function autosize() { T.input.style.height = 'auto'; T.input.style.height = Math.min(T.input.scrollHeight, 140) + 'px'; }
+  // chỉ đổi chiều cao khi cần (mỗi lần đổi làm bố cục cả khung chat tính lại): lớn lên khi tràn, co lại khi xoá bớt hoặc trống
+  function autosize(force) {
+    const i = T.input, len = i.value.length, shrank = len < (T.lastLen ?? 0); T.lastLen = len;
+    if (!len) { if (i.style.height) i.style.height = ''; return; }
+    if (!force && !shrank && i.scrollHeight <= i.clientHeight) return;
+    i.style.height = 'auto'; i.style.height = Math.min(i.scrollHeight, 140) + 'px';
+  }
   function fxMenu(anchor) {
     popMenu(anchor, [[null, 'Không có hiệu ứng', () => setFx(null), '', !T.fx], ...Object.entries(EFFECTS).map(([k, v]) => [null, v.label, () => setFx(k), '', T.fx === k])], { header: h('div', { class: 'menu-head muted sm' }, 'Hiệu ứng khi người nhận đọc tin') });
   }
@@ -938,7 +944,7 @@ export function startApp(api, root) {
   function quickList() { try { return JSON.parse(localStorage.getItem('pichat-quick') || 'null') || QUICK_DEFAULT; } catch { return QUICK_DEFAULT; } }
   function quickMenu(e) {
     const list = quickList();
-    popMenu(e.currentTarget, [...list.map((t) => [null, t, () => { T.input.value = t; autosize(); updateSendBtn(); T.input.focus(); }]), '-',
+    popMenu(e.currentTarget, [...list.map((t) => [null, t, () => { T.input.value = t; autosize(true); updateSendBtn(); T.input.focus(); }]), '-',
       ['plus', 'Thêm tin nhắn nhanh', () => { const t = prompt('Nội dung tin nhắn nhanh:'); if (t?.trim()) { localStorage.setItem('pichat-quick', JSON.stringify([...quickList(), t.trim()].slice(-12))); toast('Đã thêm tin nhắn nhanh'); } }],
       list.length ? ['trash', 'Xoá tin nhắn nhanh cuối', () => { localStorage.setItem('pichat-quick', JSON.stringify(quickList().slice(0, -1))); toast('Đã xoá'); }] : null,
     ], { header: h('div', { class: 'menu-head' }, 'Tin nhắn nhanh'), cls: 'quick-menu' });

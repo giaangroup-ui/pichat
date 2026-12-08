@@ -92,6 +92,7 @@ PICHAT_ENV=/đường/dẫn/env node qa/live-push.mjs   # thông báo đẩy th�
     `web/scripts/gen-sounds.py`, không bản quyền), "Tắt", tệp .mp3/.wav của bạn (≤1,5 MB, lưu trên máy), âm lượng, Nghe thử (`web/src/sounds.js`).
     Nút **Tải PiChat cho Windows** ở màn đăng nhập và Cài đặt. Test: `cd desktop && npm test` (logic nháy), `npm run smoke` (Electron thật dưới xvfb với bản demo),
     `qa/live-sounds-bridge.mjs` (trang thật). Tài nguyên khay: `python3 desktop/scripts/gen-assets.py`.
+  - v0.8.1: **Mượt hơn khi gõ + tải đầu nhanh hơn.** Ô soạn chỉ đổi chiều cao khi cần (bố cục tính lại khi gõ giảm ~207 → ~74 lần/70 phím); font Google tải không chặn hiển thị; service worker nhớ thêm `/sounds/` và `/stickers/` (khoá theo phiên bản, không cũ). Đo bằng `qa/perf.mjs`.
   - v0.8.0: **Hiệu ứng yêu thương + mượt hơn + khung chat vừa khít điện thoại.** Migration `011_effects.sql`: `messages.effect` (null | `love` | `petals` | `fireworks`, check constraint; chỉ tin chữ, chỉ lúc gửi — client không có quyền UPDATE; policy insert cập nhật). Người gửi chọn ở nút ♡ cạnh ô soạn
     (hoặc giữ nút Gửi): Không / Yêu thương 💗 (nền hồng, nụ hôn 💋, hoa 🌹🌸, tim) / Hoa rơi 🌸 / Pháo hoa 🎆; gõ câu yêu thương ("anh yêu em", "nhớ em", "I love you", 😘…) thì hiện chip gợi ý, người gửi tự quyết (không tự gửi).
     Người nhận: nền hồng mờ dần ~5 s + hạt bay (chỉ transform/opacity, tối đa 26 hạt, 16 trên máy yếu/điện thoại), chạm bất kỳ đâu hoặc Esc để bỏ qua, mỗi tin 1 lần trên mỗi thiết bị (`localStorage pichat-fx-played`), chạm 💗 trên tin để phát lại;

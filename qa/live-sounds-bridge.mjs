@@ -53,7 +53,7 @@ try {
   await clients.b.rpc('mark_conversation', { conv: dm, seen: true });
 
   await step('trang thật 0.7.0; màn đăng nhập có nút "Tải PiChat cho Windows" trỏ tới bản cài mới nhất', async () => {
-    const v = await (await fetch(SITE + 'version.json?' + Date.now())).json(); assert(v.v.startsWith('0.7.0'), 'version ' + v.v);
+    const v = await (await fetch(SITE + 'version.json?' + Date.now())).json(); assert(/^0\.([7-9]|\d\d)\./.test(v.v), 'version ' + v.v);
     const L = await (await b.createBrowserContext()).newPage(); await L.setViewport({ width: 1100, height: 760 });
     await L.goto(SITE, { waitUntil: 'networkidle0' }); await L.waitForSelector('#login-download', { timeout: 15000 });
     const href = await L.$eval('#login-download', (a) => a.href); assert(href === DL, 'href ' + href);
@@ -99,7 +99,7 @@ try {
   await step('trong app Windows (giả lập cầu nối): web gọi ready + update XANH, Cài đặt không hiện nút tải', async () => {
     await D.waitForFunction(() => window.__pd.ready && window.__pd.updates.length, { timeout: 15000 });
     const pd = await D.evaluate(() => ({ r: window.__pd.ready, u: window.__pd.updates.at(-1), cls: document.documentElement.classList.contains('in-desktop') }));
-    assert(pd.r.version.startsWith('0.7.0') && pd.u.level === 'green' && pd.u.count === 0 && pd.cls, JSON.stringify(pd));
+    assert(/^0\.([7-9]|\d\d)\./.test(pd.r.version) && pd.u.level === 'green' && pd.u.count === 0 && pd.cls, JSON.stringify(pd));
     await openSettings(D); assert(!(await D.$('#download-win')), 'vẫn hiện nút tải trong app');
     await D.keyboard.press('Escape'); await D.evaluate(() => document.querySelector('.modal-bg, .modal-backdrop')?.remove());
   });

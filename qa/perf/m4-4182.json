@@ -1,0 +1,102 @@
+{
+  "site": "http://localhost:4182/",
+  "at": "2026-12-08T10:30:03.252Z",
+  "profiles": {
+    "may-tinh": {
+      "loadToListMs": 3048,
+      "listVisibleMs": 3047,
+      "transferKB": 14,
+      "jsKB": 0,
+      "cssKB": 0,
+      "requests": 6,
+      "longTasksInitial": 0,
+      "openChatMs": 407,
+      "openChat": {
+        "longTasks": 0,
+        "longTaskMsTotal": 0,
+        "domNodes": 1940,
+        "msgsInDom": 60
+      },
+      "scroll": {
+        "frames": 178,
+        "avgFps": 60,
+        "p95FrameMs": 16.7,
+        "worstFrameMs": 16.8,
+        "framesOver33ms": 0,
+        "longTasks": 0
+      },
+      "typing": {
+        "slowEvents": 0,
+        "worstEventMs": 0,
+        "longTasks": 0,
+        "scriptMs": 5,
+        "layoutMs": 7,
+        "styleMs": 6,
+        "layouts": 71,
+        "recalcs": 141
+      },
+      "switchChat": {
+        "firstOpenMs": 883,
+        "backMs": 31,
+        "cachedMs": 31,
+        "longTasks": 0
+      },
+      "realtime30": {
+        "longTasks": 0,
+        "longTaskMsTotal": 0,
+        "listConversationsCalls": 2,
+        "scriptMs": 138,
+        "layoutMs": 165,
+        "styleMs": 50
+      }
+    },
+    "dien-thoai (CPU chậm 4x)": {
+      "loadToListMs": 2832,
+      "listVisibleMs": 2831,
+      "transferKB": 14,
+      "jsKB": 0,
+      "cssKB": 0,
+      "requests": 6,
+      "longTasksInitial": 0,
+      "openChatMs": 489,
+      "openChat": {
+        "longTasks": 1,
+        "longTaskMsTotal": 58,
+        "domNodes": 1918,
+        "msgsInDom": 60
+      },
+      "scroll": {
+        "frames": 178,
+        "avgFps": 59.7,
+        "p95FrameMs": 16.8,
+        "worstFrameMs": 33.4,
+        "framesOver33ms": 0,
+        "longTasks": 0
+      },
+      "typing": {
+        "slowEvents": 161,
+        "worstEventMs": 696,
+        "longTasks": 0,
+        "scriptMs": 23,
+        "layoutMs": 38,
+        "styleMs": 24,
+        "layouts": 74,
+        "recalcs": 146
+      },
+      "switchChat": {
+        "firstOpenMs": 421,
+        "backMs": 80,
+        "cachedMs": 97,
+        "longTasks": 2
+      },
+      "realtime30": {
+        "longTasks": 2,
+        "longTaskMsTotal": 129,
+        "listConversationsCalls": 2,
+        "scriptMs": 615,
+        "layoutMs": 577,
+        "styleMs": 191
+      }
+    }
+  }
+}
