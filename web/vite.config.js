@@ -19,7 +19,10 @@ export default defineConfig(({ mode }) => {
   const v = `${pkg.version}-${Date.now().toString(36)}`;
   return {
     base: './',
-    plugins: [versionJson(v, mode)],
+    plugins: [versionJson(v, mode), { name: 'pichat-preload-backend', apply: 'build', transformIndexHtml: { order: 'post', handler(html, ctx) {
+      const f = Object.keys(ctx.bundle || {}).find((k) => /assets\/supabase-.*\.js$/.test(k));
+      return f ? html.replace('</head>', `  <link rel="modulepreload" crossorigin href="./${f}" />\n  </head>`) : html;
+    } } }],
     define: { 'import.meta.env.VITE_DEMO_MODE': JSON.stringify(demo ? 'true' : 'false'), __APP_VERSION__: JSON.stringify(v) },
     build: { outDir: mode === 'qa' ? 'dist-qa' : 'dist', emptyOutDir: true, target: 'es2022', sourcemap: false },
     server: { port: 5180, host: true },

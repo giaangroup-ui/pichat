@@ -109,8 +109,9 @@ function setPasswordView(api, onDone) {
 function render(api, user) {
   app?.destroy(); app = null;
   document.body.classList.toggle('logged-in', !!user);
+  if (!user) { try { localStorage.removeItem('pichat-boot-v1'); } catch {} }
   if (user && api.recovery) { root.replaceChildren(setPasswordView(api, () => render(api, user))); return; }
-  if (user) app = startApp(api, root);
+  if (user) app = startApp(api, root, user);
   else {
     const first = pendingInvite() ? 'signup' : 'login';
     root.replaceChildren(loginView(api, undefined, first));

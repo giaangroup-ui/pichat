@@ -1,6 +1,5 @@
 import { $, h, esc, avatar, groupAvatar, hhmm, dayLabel, dayKey, shortTime, lastSeenText, fmtDur, fmtSize, toast, linkify } from './util.js';
 import { ic } from './icons.js';
-import { createCallManager } from './call.js';
 import { passwordField } from './pwfield.js';
 import { viError, fmtPhone, normalizeVnPhone } from './util.js';
 import { pendingInvite, clearInvite, inviteLink, inviteText, qrSvg, copyText } from './invite.js';
@@ -18,16 +17,21 @@ import { setIncomingRing } from './sound.js';
 import { isDesktop, sendStatus, sendNewMessage, initDesktop, showDownload, DOWNLOAD_URL } from './desktop.js';
 
 const REACTS = ['❤️', '👍', '😆', '😮', '😭', '😡'];
+const MAX_UPLOAD = 50 * 1048576;
 const FOREVER = '9999-12-31T00:00:00.000Z';
 const QUICK_DEFAULT = ['Ok anh/chị nhé', 'Em đã nhận, cảm ơn!', 'Đang bận, lát em gọi lại nhé', 'Em đang trên đường tới', 'Gửi giúp em file nhé'];
 const isTouch = () => innerWidth < 700 || (innerWidth < 900 && matchMedia('(hover: none)').matches);
 const stickerName = (id) => STICKER_PACKS.flatMap((p) => p.items).find((s) => s.id === id)?.name || 'Sticker';
 
-export function startApp(api, root) {
+export const THUMB_SUFFIX = '.t.webp';
+export function startApp(api, root, user) {
   const S = { me: null, convs: [], contacts: [], online: new Set(), active: null, msgs: new Map(), reads: new Map(), tab: 'chats', reply: null, typing: new Map(), profiles: new Map(), filter: '', typingCh: null,
     listTab: 'all', category: 'all', reactions: new Map(), starred: new Map(), pinned: new Map(), unlocked: new Set(), hasPin: null, side: false, csearch: null, srTab: 'all', srMsgs: null, contactsView: 'friends', polls: new Map(),
     notif: { enabled: true, preview: true, sound: true, calls: true, groups: true }, pushOn: false };
-  const calls = createCallManager(api, { profileOf, onLog: (conv, meta) => api.sendMessage(conv, { type: 'call_log', meta }).then(onMessage).catch(() => {}) });
+  // call.js nạp lười (ra khỏi gói khởi động); tạo ngay sau khi app sẵn sàng để cuộc gọi đến vẫn đổ chuông kịp
+  let callsP = null;
+  const callMgr = () => (callsP ||= import('./call.js').then((m) => m.createCallManager(api, { profileOf, onLog: (conv, meta) => api.sendMessage(conv, { type: 'call_log', meta }).then(onMessage).catch(() => {}) })));
+  const calls = { start: (...a) => callMgr().then((c) => c.start(...a)), onCallRow: (r) => callMgr().then((c) => c.onCallRow(r)), hangup: () => callsP?.then((c) => c.hangup()) };
   const unsub = [];
   window.__pichat = { S, api };
 
@@ -49,9 +53,14 @@ export function startApp(api, root) {
   const totalUnread = () => S.convs.reduce((n, c) => n + (c.hidden ? 0 : unreadOf(c)), 0);
 
   let convTimer;
-  async function loadConvs() {
-    S.convs = await api.listConversations();
+  const BOOT = 'pichat-boot-v1';
+  const readBoot = () => { try { const b = JSON.parse(localStorage.getItem(BOOT) || 'null'); return b && b.uid === user?.id && b.me && Array.isArray(b.convs) ? b : null; } catch { return null; } };
+  let bootTimer;
+  const saveBoot = () => { clearTimeout(bootTimer); bootTimer = setTimeout(() => { try { localStorage.setItem(BOOT, JSON.stringify({ uid: S.me.id, me: S.me, convs: S.convs.filter((c) => !c.hidden).slice(0, 40).map((c) => ({ ...c, last_message: c.last_message && !c.last_message._pending ? c.last_message : null })) })); } catch {} }, 1500); };
+  async function loadConvs(pre) {
+    S.convs = await (pre || api.listConversations());
     S.convs.forEach((c) => cacheProfiles(c.members));
+    if (S.me) saveBoot();
     sortConvs();
     renderList(); renderBadges();
     if (S.active) { renderThreadHead(); if (S.side) renderSide(); }
@@ -760,7 +769,7 @@ export function startApp(api, root) {
     const pins = S.pinned.get(c.id) || [];
     const sec = (t, ...k) => h('details', { class: 'side-sec', open: true }, h('summary', {}, t), ...k);
     const act = (icon, label, fn, id) => h('button', { class: 'side-act', id, onclick: fn }, h('span', { class: 'side-ic' }, ic(icon)), h('small', {}, label));
-    const thumbs = h('div', { class: 'side-grid' }, ...imgs.map((m) => { const im = h('img', { alt: '', loading: 'lazy' }); api.fileUrl(m.attachment?.path).then((u) => (im.src = u)).catch(() => {}); im.onclick = () => lightbox(im.src); return im; }));
+    const thumbs = h('div', { class: 'side-grid' }, ...imgs.map((m) => { const im = h('img', { alt: '', loading: 'lazy', decoding: 'async' }); api.fileUrl(m.attachment?.thumb ? m.attachment.path + THUMB_SUFFIX : m.attachment?.path).then((u) => (im.src = u)).catch(() => {}); im.onclick = () => lightbox(im.src); return im; }));
     sideEl.replaceChildren(
       h('header', { class: 'side-head' }, h('b', {}, c.type === 'group' ? 'Thông tin nhóm' : 'Thông tin hội thoại'), iconBtn('x', 'Đóng', () => setSide(false))),
       h('div', { class: 'side-scroll' },
@@ -1109,29 +1118,78 @@ export function startApp(api, root) {
   }
   const snippet = (m) => (m.recalled_at ? 'Tin nhắn đã thu hồi' : m.type === 'image' ? '[Hình ảnh]' : m.type === 'sticker' ? '[Sticker]' : m.type === 'file' ? `[File] ${m.attachment?.name}` : m.type === 'voice' ? '[Tin nhắn thoại]' : m.type === 'call_log' ? '[Cuộc gọi]' : m.type === 'poll' ? '[Bình chọn] ' + (m.body || '') : m.type === 'reminder' ? '[Nhắc hẹn] ' + (m.body || '') : m.type === 'note' ? '[Ghi chú] ' + (m.body || '').slice(0, 100) : (m.body || '').slice(0, 120));
 
-  async function sendText() {
+  // gửi lạc quan: tin hiện ngay (mờ) rồi gửi ngầm; xong thì thay bằng tin thật, lỗi thì gỡ và báo
+  function makeLocal(conv, p) {
+    const last = (S.msgs.get(conv) || []).at(-1)?.created_at;
+    const t = Math.max(Date.now(), last ? Date.parse(last) + 1 : 0);
+    return { id: 'local-' + Math.random().toString(36).slice(2, 10), conversation_id: conv, sender_id: S.me.id, type: 'text', body: null, attachment: null, meta: null, reply_to: null, effect: null, created_at: new Date(t).toISOString(), _pending: true, ...p };
+  }
+  const sameOut = (x, m) => x._pending && x.sender_id === m.sender_id && x.type === m.type && (m.type === 'text' ? (x.body ?? null) === (m.body ?? null) : !!x.attachment && x.attachment.name === m.attachment?.name && x.attachment.size === m.attachment?.size);
+  function settleLocal(local, real) {
+    if (local._settled) return; local._settled = true;
+    const conv = local.conversation_id, list = S.msgs.get(conv), c = convById(conv);
+    const dup = !!list?.some((x) => x.id === real.id), i = list ? list.indexOf(local) : -1;
+    if (list && i >= 0) { if (dup) list.splice(i, 1); else list[i] = real; }
+    if (c?.last_message?.id === local.id) c.last_message = { ...real, file_name: real.attachment?.name };
+    if (real.effect) markPlayed(real.id);
+    if (local.attachment?.local && real.attachment?.path) api.primeUrl?.(real.attachment.path, local.attachment.local);
+    if (S.active === conv && T.list?.isConnected && T.X) {
+      const row = T.list.querySelector(`.msg[data-id="${local.id}"]`);
+      const X = T.X; X.byId.delete(local.id);
+      if (dup) { row?.remove(); T.rendN = list.length; }
+      else if (row && list && i >= 0) {
+        X.byId.set(real.id, real); if (X.lastMine?.id === local.id) X.lastMine = real;
+        const tmp = []; T.build(i, tmp); const nr = tmp.find((n) => n.classList?.contains('msg'));
+        if (nr) { const keep = T.list.scrollTop; row.replaceWith(nr); T.list.scrollTop = keep; }
+        const st = tmp.find((n) => n.classList?.contains('msg-status')); if (st) { T.list.querySelector('.msg-status')?.remove(); T.list.append(st); }
+      }
+    }
+    queueChrome(); saveBoot();
+  }
+  function failLocal(local) {
+    local._settled = true;
+    const conv = local.conversation_id, list = S.msgs.get(conv), c = convById(conv);
+    if (list) { const i = list.indexOf(local); if (i >= 0) list.splice(i, 1); }
+    if (S.active === conv && T.list?.isConnected) { T.list.querySelector(`.msg[data-id="${local.id}"]`)?.remove(); if (list) T.rendN = list.length; T.X?.byId.delete(local.id); }
+    if (c?.last_message?.id === local.id) { const prev = list?.at(-1); c.last_message = prev ? { ...prev, file_name: prev.attachment?.name } : null; }
+    queueChrome();
+  }
+  function sendText() {
     const text = T.input.value.trim(); if (!text || !S.active) return;
     const conv = S.active, reply_to = S.reply?.id || null;
     const meta = {}; const ms = collectMentions(text); if (ms.length) meta.mentions = ms; if (T.prio) meta.priority = T.prio;
     const effect = T.fx; setFx(null); T.fxDismiss = false;
     T.input.value = ''; autosize(); updateSendBtn(); setReply(null); T.panel.hidden = true; T.mention.hidden = true; T.mentions = new Map(); if (T.prio) setPrio(T.prio);
-    try { onMessage(await api.sendMessage(conv, { type: 'text', body: text, reply_to, meta: Object.keys(meta).length ? meta : null, effect })); } catch (e) { toast('Gửi thất bại: ' + e.message); T.input.value = text; if (effect) setFx(effect); updateSendBtn(); }
+    const mm = Object.keys(meta).length ? meta : null;
+    const local = makeLocal(conv, { body: text, reply_to, meta: mm, effect: effect || null });
+    onMessage(local);
+    api.sendMessage(conv, { type: 'text', body: text, reply_to, meta: mm, effect }).then((real) => settleLocal(local, real)).catch((e) => {
+      failLocal(local); toast('Gửi thất bại: ' + e.message);
+      if (S.active === conv) { T.input.value = T.input.value ? text + ' ' + T.input.value : text; autosize(true); if (effect) setFx(effect); updateSendBtn(); }
+    });
   }
   async function sendQuick(t) { try { onMessage(await api.sendMessage(S.active, { type: 'text', body: t, reply_to: S.reply?.id || null })); setReply(null); } catch (e) { toast('Gửi thất bại: ' + e.message); } }
   async function sendSticker(id) { try { onMessage(await api.sendMessage(S.active, { type: 'sticker', meta: { sticker: id }, reply_to: S.reply?.id || null })); setReply(null); } catch (e) { toast('Gửi sticker thất bại: ' + e.message); } }
   async function sendFiles(list, kind) {
     const conv = S.active; const files = [...list]; T.img.value = ''; T.file.value = '';
-    for (let f of files) {
-      if (f.size > 25 * 1048576) { toast(`${f.name}: tối đa 25 MB`); continue; }
+    const reply_to = S.reply?.id || null; if (reply_to) setReply(null);
+    const jobs = [];
+    for (const f of files) {
+      if (f.size > MAX_UPLOAD) { toast(`${f.name}: tối đa ${MAX_UPLOAD / 1048576} MB (giới hạn gói Supabase Free)`); continue; }
       const type = kind === 'image' && f.type.startsWith('image/') ? 'image' : 'file';
-      const pending = h('div', { class: 'uploading' }, `Đang gửi ${f.name}…`); T.list.append(pending); scrollBottom();
+      // hiện ngay bản xem trước cục bộ (có thanh tiến độ), rồi tải NGUYÊN BẢN lên ngầm — không nén, không đổi chất lượng
+      const local = makeLocal(conv, { type, reply_to, attachment: { name: f.name, size: f.size, mime: f.type, ...(type === 'image' ? { local: URL.createObjectURL(f) } : {}) }, _progress: 0 });
+      onMessage(local); jobs.push({ f, type, local });
+    }
+    if (jobs.length) scrollBottom();
+    for (const { f, type, local } of jobs) {
+      const bar = () => T.list?.querySelector(`.msg[data-id="${local.id}"] .up-bar i`);
       try {
-        let extra = {};
-        if (type === 'image') { f = await compressImage(f, 1920); const d = await imageSize(f); extra = d; }
-        onMessage(await api.sendMessage(conv, { type, file: f, extra, reply_to: S.reply?.id || null }));
-        setReply(null);
-      } catch (e) { toast('Gửi tệp thất bại: ' + e.message); }
-      pending.remove();
+        let thumb = null, extra = {};
+        if (type === 'image') { const r = await (await import('./img.js')).makeThumb(f); if (r) { thumb = r.blob; extra = { width: r.width, height: r.height }; Object.assign(local.attachment, extra); } }
+        const real = await api.sendMessage(conv, { type, file: f, thumb, extra, reply_to, onProgress: (p) => { local._progress = p; const b = bar(); if (b) b.style.width = Math.round(p * 100) + '%'; } });
+        settleLocal(local, real);
+      } catch (e) { failLocal(local); toast('Gửi tệp thất bại: ' + e.message); }
     }
   }
 
@@ -1224,7 +1282,7 @@ export function startApp(api, root) {
       const sameAsPrev = prev && prev.sender_id === m.sender_id && prev.type !== 'system' && dayKey(prev.created_at) === d && new Date(m.created_at) - new Date(prev.created_at) < 300000;
       const sameAsNext = next && next.sender_id === m.sender_id && next.type !== 'system' && dayKey(next.created_at) === d && new Date(next.created_at) - new Date(m.created_at) < 300000;
       const isSticker = m.type === 'sticker' && !m.recalled_at;
-      const row = h('div', { class: `msg ${mine ? 'mine' : 'theirs'}${sameAsPrev ? ' cont' : ''}${X.hits.has(m.id) ? ' hit' : ''}${mentionedMe(m) && !mine ? ' mentioned' : ''}`, 'data-id': m.id, 'data-type': m.type });
+      const row = h('div', { class: `msg ${mine ? 'mine' : 'theirs'}${sameAsPrev ? ' cont' : ''}${X.hits.has(m.id) ? ' hit' : ''}${mentionedMe(m) && !mine ? ' mentioned' : ''}${m._pending ? ' pending' : ''}`, 'data-id': m.id, 'data-type': m.type });
       if (!mine) row.append(sameAsNext ? h('div', { class: 'ava-space' }) : avatar(S.profiles.get(m.sender_id) || { id: m.sender_id, display_name: '?' }, 36));
       const bubble = h('div', { class: 'bubble' + (m.recalled_at ? ' recalled' : '') + (m.type === 'image' && !m.recalled_at ? ' media' : '') + (isSticker ? ' sticker' : '') + (m.type === 'call_log' ? ' call-card' : '') + (m.pinned_at ? ' pinned' : '') });
       if (!mine && c.type === 'group' && !sameAsPrev) bubble.append(h('div', { class: 'sender' }, nameOf(m.sender_id)));
@@ -1305,9 +1363,11 @@ export function startApp(api, root) {
     if (m.type === 'image') {
       const a = m.attachment || {};
       const ratio = a.width && a.height ? Math.min(1.4, Math.max(0.5, a.height / a.width)) : 0.75;
-      const img = h('img', { class: 'img', alt: a.name || 'Hình ảnh', loading: 'lazy', style: `aspect-ratio:${1 / ratio}` });
-      api.fileUrl(a.path).then((u) => (img.src = u)).catch(() => {});
-      img.onclick = () => lightbox(img.src);
+      const img = h('img', { class: 'img', alt: a.name || 'Hình ảnh', loading: m._pending ? 'eager' : 'lazy', decoding: 'async', style: `aspect-ratio:${1 / ratio}` });
+      // bong bóng chỉ tải ảnh thu nhỏ (nhẹ); chạm vào mới mở bản gốc nguyên chất lượng
+      if (a.local) img.src = a.local; else api.fileUrl(a.thumb ? a.path + THUMB_SUFFIX : a.path).catch(() => (a.thumb ? api.fileUrl(a.path) : null)).then((u) => u && (img.src = u)).catch(() => {});
+      img.onclick = () => lightbox(img.src, a.path && !m._pending ? () => api.fileUrl(a.path) : null);
+      if (m._pending) return h('div', { class: 'img-up' }, img, h('div', { class: 'up-bar' }, h('i', { style: `width:${Math.round((m._progress || 0) * 100)}%` })));
       return img;
     }
     if (m.type === 'file') {
@@ -1407,8 +1467,10 @@ export function startApp(api, root) {
       } }, 'Chia sẻ')]);
   }
   // trình xem ảnh: chụm 2 ngón / lăn chuột để phóng to, kéo khi đã phóng, chạm đúp phóng/thu, chạm một lần (khi chưa phóng) hoặc nút X để đóng
-  function lightbox(src) {
+  function lightbox(src, full) {
     const img = h('img', { src, alt: '', draggable: 'false' });
+    // hiện ngay ảnh thu nhỏ, tải bản gốc phía sau rồi thay vào (không chớp)
+    if (full) full().then((u) => { const pre = new Image(); pre.onload = () => { if (img.isConnected) img.src = u; }; pre.src = u; }).catch(() => {});
     const x = h('button', { class: 'icon-btn lb-x', 'aria-label': 'Đóng', onclick: (e) => { e.stopPropagation(); lb.remove(); } }, ic('x'));
     const lb = h('div', { class: 'lightbox' }, img, x);
     let sc = 1, tx = 0, ty = 0, d0 = 0, sc0 = 1, tap = 0, moved = false; const pts = new Map();
@@ -1436,6 +1498,7 @@ export function startApp(api, root) {
   function onMessage(m) {
     if (!m) return;
     const list = S.msgs.get(m.conversation_id);
+    if (!m._pending && m.sender_id === S.me.id && list) { const lo = list.find((x) => sameOut(x, m)); if (lo) { settleLocal(lo, m); return; } }
     const fresh = !list?.some((x) => x.id === m.id);
     if (list && fresh) { list.push(m); list.sort((a, b) => a.created_at.localeCompare(b.created_at)); }
     const c = convById(m.conversation_id);
@@ -1534,11 +1597,17 @@ export function startApp(api, root) {
   const clock = setInterval(() => { if (S.tab === 'chats' && !S.filter && !document.querySelector('.ctx-menu')) renderChats(); }, 60000);
 
   (async () => {
-    S.me = await api.me(); cacheProfiles([S.me]);
-    renderEmptyThread();
+    const boot = readBoot();
+    const convP = api.listConversations(); convP.catch(() => {}); // tải danh sách song song với hồ sơ (bớt 1 vòng chờ mạng)
+    if (boot) {
+      // mở nhanh: vẽ ngay danh sách hội thoại đã lưu lần trước, rồi tải mới ngầm bên dưới
+      S.me = boot.me; cacheProfiles([S.me]); S.convs = boot.convs; S.convs.forEach((c) => cacheProfiles(c.members || []));
+      renderEmptyThread(); renderList(); renderBadges(); document.body.classList.add('ready');
+      api.me().then((m) => { if (m) { S.me = m; cacheProfiles([m]); } }).catch(() => {});
+    } else { S.me = await api.me(); cacheProfiles([S.me]); renderEmptyThread(); }
     initDesktop({ openConv: (id) => openConv(id), setMute: (until) => setMuteUntil(until) });
     setIncomingRing(() => { if (!S.notif.sound || soundMuted()) return 'off'; const id = getSoundPrefs().call; if (id === 'pichat') return null; if (id === 'off') return 'off'; playSound('call', { loop: true, force: true }); return { stop: stopSound }; });
-    await Promise.all([loadConvs(), loadContacts(), loadNotify()]);
+    await Promise.all([loadConvs(convP), loadContacts(), loadNotify()]);
     refreshPush(api).then((on) => { S.pushOn = on; });
     S.convs.filter((c) => c.unread > 0).forEach((c) => api.mark(c.id, false).catch(() => {}));
     route();

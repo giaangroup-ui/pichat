@@ -24,6 +24,53 @@ export async function createSupabaseBackend() {
   const urlCache = new Map();
   const ok = ({ data, error }) => { if (error) throw new Error(error.message); return data; };
 
+  // ── tải tệp lên Storage: ≤6 MB: XHR (có tiến độ); lớn hơn: TUS chia khúc 6 MB, thử lại từng khúc, nối tiếp được khi rớt mạng ──
+  async function token() { const { data } = await sb.auth.getSession(); return data?.session?.access_token || null; }
+  const enc = (p) => p.split('/').map(encodeURIComponent).join('/');
+  function xhr(method, url, headers, body, onUp) {
+    return new Promise((resolve, reject) => {
+      const x = new XMLHttpRequest(); x.open(method, url); Object.entries(headers).forEach(([k, v]) => x.setRequestHeader(k, v));
+      if (onUp) x.upload.onprogress = (e) => e.lengthComputable && onUp(e.loaded);
+      x.onload = () => (x.status >= 200 && x.status < 300 ? resolve(x) : reject(Object.assign(new Error('HTTP ' + x.status + ' ' + (x.responseText || '').slice(0, 160)), { status: x.status })));
+      x.onerror = () => reject(Object.assign(new Error('Mất kết nối khi tải lên'), { net: true })); x.send(body);
+    });
+  }
+  async function tusUpload(path, file, ctype, tok, onProgress) {
+    const b64 = (v) => btoa(unescape(encodeURIComponent(v)));
+    const hdr = { Authorization: 'Bearer ' + tok, apikey: KEY, 'Tus-Resumable': '1.0.0' };
+    const cr = await xhr('POST', `${URL_}/storage/v1/upload/resumable`, { ...hdr, 'Upload-Length': String(file.size), 'Upload-Metadata': `bucketName ${b64('chat')},objectName ${b64(path)},contentType ${b64(ctype)},cacheControl ${b64('3600')}`, 'x-upsert': 'false' }, null);
+    const loc = cr.getResponseHeader('Location'); if (!loc) throw new Error('tus: không có Location');
+    const CH = 6 * 1024 * 1024; let off = 0;
+    while (off < file.size) {
+      const chunk = file.slice(off, off + CH); let done = false, moved = false, lastErr;
+      for (let a = 0; a < 5 && !done && !moved; a++) {
+        try { await xhr('PATCH', loc, { ...hdr, 'Upload-Offset': String(off), 'Content-Type': 'application/offset+octet-stream' }, chunk, (n) => onProgress?.((off + n) / file.size)); done = true; }
+        catch (e) {
+          lastErr = e; await new Promise((r) => setTimeout(r, 600 * (a + 1)));
+          try { // hỏi máy chủ đã nhận tới đâu để nối tiếp, không gửi lại từ đầu
+            const so = Number((await xhr('HEAD', loc, hdr, null)).getResponseHeader('Upload-Offset'));
+            if (so >= off + chunk.size) done = true; else if (so > off) { off = so; moved = true; }
+          } catch { /* thử lại */ }
+        }
+      }
+      if (moved) continue;
+      if (!done) throw lastErr;
+      off += chunk.size;
+    }
+    onProgress?.(1);
+  }
+  async function upload(path, file, ctype, onProgress) {
+    const tok = await token();
+    if (tok && typeof XMLHttpRequest !== 'undefined') {
+      try {
+        if (file.size > 6 * 1024 * 1024) return await tusUpload(path, file, ctype, tok, onProgress);
+        if (onProgress) { await xhr('POST', `${URL_}/storage/v1/object/chat/${enc(path)}`, { Authorization: 'Bearer ' + tok, apikey: KEY, 'x-upsert': 'false', 'Content-Type': ctype, 'cache-control': 'max-age=3600' }, file, (n) => onProgress(n / file.size)); onProgress(1); return; }
+      } catch (e) { if (e.status && e.status >= 400 && e.status < 500 && e.status !== 408 && e.status !== 429) throw e; /* lỗi mạng/máy chủ: thử đường SDK */ }
+    }
+    ok(await sb.storage.from('chat').upload(path, file, { contentType: ctype }));
+    onProgress?.(1);
+  }
+
   async function startRealtime() {
     await sb.realtime.setAuth();
     dbChan = sb.channel('db-' + user.id)
@@ -136,12 +183,17 @@ export async function createSupabaseBackend() {
       if (before) q = q.lt('created_at', before);
       return ok(await q).reverse();
     },
-    async sendMessage(conv, { type = 'text', body = null, file = null, meta = null, reply_to = null, extra = {}, effect = null }) {
+    primeUrl(path, url) { if (path && url) urlCache.set(path, { url, exp: Date.now() + 3500e3 }); },
+    async sendMessage(conv, { type = 'text', body = null, file = null, thumb = null, meta = null, reply_to = null, extra = {}, effect = null, onProgress = null }) {
       let attachment = null;
       if (file) {
+        // Tệp gửi lên NGUYÊN BẢN (không nén). Ảnh thu nhỏ (nếu có) lưu cạnh: <đường dẫn>.t.webp
         const path = `conv/${conv}/${user.id}/${Date.now()}-${rid().slice(0, 8)}.${extOf(file.name, file.type)}`;
-        ok(await sb.storage.from('chat').upload(path, file, { contentType: file.type || 'application/octet-stream' }));
-        attachment = { path, name: file.name || path.split('/').pop(), size: file.size, mime: file.type, ...extra };
+        const ctype = file.type || 'application/octet-stream';
+        let hasThumb = false;
+        const up = thumb ? upload(path + '.t.webp', thumb, thumb.type || 'image/webp').then(() => { hasThumb = true; }).catch(() => {}) : Promise.resolve();
+        await upload(path, file, ctype, onProgress); await up;
+        attachment = { path, name: file.name || path.split('/').pop(), size: file.size, mime: file.type, ...extra, ...(hasThumb ? { thumb: true } : {}) };
       }
       return ok(await sb.from('messages').insert({ conversation_id: conv, sender_id: user.id, type, body, attachment, meta, reply_to, ...(effect ? { effect } : {}) }).select().single());
     },

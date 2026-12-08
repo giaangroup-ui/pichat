@@ -1,0 +1,82 @@
+{
+  "at": "2026-12-08T11:12:38.114Z",
+  "net": "Slow 4G (150 ms, 1,6 Mb/s xuống, 750 Kb/s lên)",
+  "cpu": "4x chậm",
+  "photoKB": 2580,
+  "sites": {
+    "http://localhost:4182/": {
+      "coldStart": {
+        "listMs": 1691,
+        "fcpMs": 576,
+        "longTasks": 1,
+        "longMs": 50,
+        "runs": [
+          1691,
+          1661,
+          2305
+        ]
+      },
+      "reopen": {
+        "listMs": 133,
+        "fcpMs": 80,
+        "longTasks": 0,
+        "longMs": 0,
+        "runs": [
+          126,
+          133,
+          155
+        ]
+      },
+      "sendText": {
+        "rowVisibleMs": 22,
+        "confirmedMs": 871,
+        "rowVisibleRuns": [
+          27,
+          22,
+          22,
+          19,
+          24
+        ],
+        "confirmedRuns": [
+          954,
+          873,
+          328,
+          829,
+          871
+        ]
+      },
+      "sendImage": {
+        "runs": [
+          {
+            "hold": 51,
+            "preview": 51,
+            "done": 34260,
+            "bubbleKB": 112,
+            "bubbleSrc": "thumb",
+            "longTasks": 0,
+            "longMsTotal": 0,
+            "longMsMax": 0
+          },
+          {
+            "hold": 62,
+            "preview": 62,
+            "done": 33912,
+            "bubbleKB": 112,
+            "bubbleSrc": "thumb",
+            "longTasks": 0,
+            "longMsTotal": 0,
+            "longMsMax": 0
+          }
+        ],
+        "uploadedKB": [
+          2580,
+          2580
+        ],
+        "dims": [
+          "4032x3024",
+          "4032x3024"
+        ]
+      }
+    }
+  }
+}

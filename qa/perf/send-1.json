@@ -1,0 +1,107 @@
+{
+  "at": "2026-12-08T10:50:18.839Z",
+  "net": "Slow 4G (150 ms, 1,6 Mb/s xuống, 750 Kb/s lên)",
+  "cpu": "4x chậm",
+  "photoKB": 2580,
+  "sites": {
+    "http://localhost:4183/": {
+      "coldStart": {
+        "listMs": 2904,
+        "fcpMs": 524,
+        "longTasks": 0,
+        "longMs": 0,
+        "runs": [
+          2904,
+          2703,
+          3885
+        ]
+      },
+      "reopen": {
+        "listMs": 1386,
+        "fcpMs": 68,
+        "longTasks": 0,
+        "longMs": 0,
+        "runs": [
+          1386,
+          1655,
+          835
+        ]
+      },
+      "sendText": {
+        "rowVisibleMs": 352,
+        "confirmedMs": 353,
+        "rowVisibleRuns": [
+          448,
+          331,
+          374,
+          318,
+          352
+        ],
+        "confirmedRuns": [
+          448,
+          331,
+          374,
+          318,
+          353
+        ]
+      },
+      "sendImage": {
+        "runs": [
+          {
+            "hold": 15,
+            "preview": 12310,
+            "done": 12310,
+            "bubbleKB": 584,
+            "bubbleSrc": "original",
+            "longTasks": 1,
+            "longMsTotal": 57,
+            "longMsMax": 57
+          },
+          {
+            "hold": 14,
+            "preview": 12535,
+            "done": 12535,
+            "bubbleKB": 584,
+            "bubbleSrc": "original",
+            "longTasks": 1,
+            "longMsTotal": 72,
+            "longMsMax": 72
+          }
+        ],
+        "uploadedKB": [
+          584,
+          584
+        ],
+        "dims": [
+          "1920x1440",
+          "1920x1440"
+        ]
+      }
+    },
+    "http://localhost:4182/": {
+      "coldStart": {
+        "listMs": 2780,
+        "fcpMs": 584,
+        "longTasks": 1,
+        "longMs": 74,
+        "runs": [
+          2780,
+          2817,
+          2567
+        ]
+      },
+      "reopen": {
+        "listMs": 139,
+        "fcpMs": 92,
+        "longTasks": 0,
+        "longMs": 0,
+        "runs": [
+          531,
+          139,
+          130
+        ]
+      }
+    }
+  },
+  "error": "Cannot read properties of undefined (reading 'click')"
+}

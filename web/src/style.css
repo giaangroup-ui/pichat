@@ -522,3 +522,8 @@ button, a, .icon-btn { touch-action: manipulation; }
   .list-top { padding-left: max(14px, var(--safe-l)); padding-right: max(10px, var(--safe-r)); }
   .bottom-tabs { padding-left: var(--safe-l); padding-right: var(--safe-r); }
 }
+
+/* gửi lạc quan: tin đang gửi mờ, ảnh có thanh tiến độ */
+.msg.pending { pointer-events: none; } .msg.pending .bubble { opacity: .72; }
+.img-up { position: relative; } .img-up .up-bar { position: absolute; left: 6px; right: 6px; bottom: 6px; height: 4px; border-radius: 3px; background: rgba(255,255,255,.55); overflow: hidden; }
+.img-up .up-bar i { display: block; height: 100%; width: 0; background: var(--brand, #0444fc); transition: width .15s linear; }

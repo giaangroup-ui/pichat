@@ -31,7 +31,8 @@ Deno.serve(async (req) => {
       if (!rows?.length) break;
       out.batches++;
       const paths = [...new Set(rows.map((r: any) => r.path as string))].filter((p) => p.startsWith('conv/'));
-      const { error: rmErr } = await db.storage.from(BUCKET).remove(paths); // đã xoá rồi thì Storage bỏ qua → chạy lại an toàn
+      // xoá cả ảnh thu nhỏ đi kèm (<path>.t.webp); tệp không tồn tại thì Storage bỏ qua → chạy lại an toàn
+      const { error: rmErr } = await db.storage.from(BUCKET).remove([...paths, ...paths.map((p) => p + '.t.webp')]);
       if (rmErr) { out.failed += rows.length; out.errors.push(String(rmErr.message).slice(0, 120)); break; }
       out.deleted += paths.length;
       const { data: n, error: mErr } = await db.rpc('retention_mark', { p_ids: rows.map((r: any) => r.message_id) });

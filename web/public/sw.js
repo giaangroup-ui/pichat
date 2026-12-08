@@ -6,7 +6,13 @@ self.addEventListener('activate', (e) => { e.waitUntil(caches.keys().then((ks) =
 self.addEventListener('fetch', (e) => {
   const u = new URL(e.request.url);
   if (e.request.method !== 'GET' || u.origin !== self.location.origin || u.pathname.endsWith('version.json')) return;
-  if (e.request.mode === 'navigate') { e.respondWith(fetch(e.request).then((r) => { const cp = r.clone(); caches.open(CACHE).then((c) => c.put('./index.html', cp)); return r; }).catch(() => caches.match('./index.html'))); return; }
+  // mở app: ưu tiên bản mới từ mạng, nhưng mạng chậm (>1,5 giây) thì mở ngay từ bộ nhớ đệm — bản mới sẽ tự nạp sau (pwa.js)
+  if (e.request.mode === 'navigate') { e.respondWith((async () => {
+    const cached = await caches.match('./index.html');
+    const net = fetch(e.request).then((r) => { if (r.ok) { const cp = r.clone(); caches.open(CACHE).then((c) => c.put('./index.html', cp)); } return r; });
+    if (!cached) return net;
+    return Promise.race([net.catch(() => cached), new Promise((res) => setTimeout(() => res(cached), 1500))]);
+  })()); return; }
   if (/\/assets\/|\/icons\/|\/sounds\/|\/stickers\//.test(u.pathname)) e.respondWith(caches.match(e.request).then((hit) => hit || fetch(e.request).then((r) => { if (r.ok) { const cp = r.clone(); caches.open(CACHE).then((c) => c.put(e.request, cp)); } return r; })));
 });
 // ── Web Push (tin nhắn / cuộc gọi đến) ──
