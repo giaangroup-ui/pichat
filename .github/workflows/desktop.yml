@@ -1,0 +1,41 @@
+name: PiChat cho Windows
+
+on:
+  push:
+    tags: ['v*']
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  build-windows:
+    runs-on: windows-latest
+    defaults:
+      run:
+        shell: bash
+        working-directory: desktop
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 20
+          cache: npm
+          cache-dependency-path: desktop/package-lock.json
+      - run: npm ci
+      - run: npm test
+      - name: Đóng gói NSIS và đăng lên GitHub Releases
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: npx electron-builder --win nsis --x64 --publish always
+      - name: Thêm bản tên cố định PiChat-Setup.exe (cho nút "Tải PiChat cho Windows")
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          VER=$(node -p "require('./package.json').version")
+          TAG="v$VER"
+          cp "dist/PiChat-Setup-$VER.exe" dist/PiChat-Setup.exe
+          for i in 1 2 3 4 5 6; do gh release view "$TAG" --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1 && break; sleep 10; done
+          gh release edit "$TAG" --repo "$GITHUB_REPOSITORY" --draft=false --latest --title "PiChat $VER cho Windows" --notes "Tải **PiChat-Setup.exe**, chạy để cài. Windows SmartScreen có thể cảnh báo vì bản cài chưa ký số: bấm **Thông tin bổ sung → Vẫn chạy**. App tự cập nhật khi có bản mới."
+          gh release upload "$TAG" dist/PiChat-Setup.exe --clobber --repo "$GITHUB_REPOSITORY"
+          gh release view "$TAG" --repo "$GITHUB_REPOSITORY" --json assets --jq '.assets[].name'

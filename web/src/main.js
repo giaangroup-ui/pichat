@@ -8,6 +8,7 @@ import { initPwa } from './pwa.js';
 import { applyTheme } from './theme.js';
 applyTheme();
 import { captureInvite, pendingInvite } from './invite.js';
+import { showDownload, DOWNLOAD_URL } from './desktop.js';
 
 const root = document.getElementById('app');
 let app = null;
@@ -83,6 +84,7 @@ function loginView(api, providers = { google: false }, initial = 'login') {
       h('h1', {}, 'PiChat'),
       h('p', {}, 'Nhắn tin, gửi ảnh, tệp, ghi âm và gọi thoại · video miễn phí cho đồng nghiệp và bạn bè.')),
     inviteBox, card, demo,
+    showDownload() ? h('a', { class: 'btn login-download', id: 'login-download', href: DOWNLOAD_URL, rel: 'noopener', download: '' }, 'Tải PiChat cho Windows') : null,
     h('p', { class: 'login-foot muted sm' }, 'Dữ liệu tin nhắn chỉ thành viên hội thoại xem được.'));
 }
 

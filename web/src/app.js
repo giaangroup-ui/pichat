@@ -1,6 +1,5 @@
 import { $, h, esc, avatar, groupAvatar, hhmm, dayLabel, dayKey, shortTime, lastSeenText, fmtDur, fmtSize, toast, linkify } from './util.js';
 import { ic } from './icons.js';
-import { beep } from './sound.js';
 import { createCallManager } from './call.js';
 import { passwordField } from './pwfield.js';
 import { viError, fmtPhone, normalizeVnPhone } from './util.js';
@@ -13,6 +12,9 @@ import { getTheme, setTheme } from './theme.js';
 import { pushState, enablePush, disablePush, refreshPush, setBadge, isIOS, isStandalone } from './push.js';
 import { statusOf as dotStatusOf, convLevel, dotEnabled, setDotEnabled, DOT_LABELS } from './status.js';
 import { setFavicon } from './favicon.js';
+import { SOUNDS, SLOTS, getSoundPrefs, setSoundPrefs, setCustomSound, customName, playSound, stopSound, setMuteUntil, isMuted as soundMuted } from './sounds.js';
+import { setIncomingRing } from './sound.js';
+import { isDesktop, sendStatus, sendNewMessage, initDesktop, showDownload, DOWNLOAD_URL } from './desktop.js';
 
 const REACTS = ['❤️', '👍', '😆', '😮', '😭', '😡'];
 const FOREVER = '9999-12-31T00:00:00.000Z';
@@ -90,6 +92,7 @@ export function startApp(api, root) {
     const unread = totalUnread();
     const st = dotStatusOf(S.convs, { activeId: S.active }), on = dotEnabled();
     S.status = st;
+    sendStatus(st.level, st.count);
     setBadge(st.level === 'green' ? 0 : st.count);
     setFavicon(st.level, st.count, on);
     const cnt = on && st.level !== 'green' ? st.count : unread;
@@ -168,6 +171,7 @@ export function startApp(api, root) {
       sw('preview', 'Hiện nội dung tin nhắn', S.notif.preview ? 'Hiện "Tên: nội dung" trong thông báo' : 'Chỉ hiện "Bạn có tin nhắn mới"', off),
       sw('groups', 'Thông báo tin nhắn nhóm', 'Tắt thì nhóm chỉ báo khi có người @nhắc bạn', off),
       sw('sound', 'Âm thanh thông báo', null),
+      soundSection(redraw),
       sw('calls', 'Thông báo cuộc gọi đến', 'Báo cuộc gọi khi đóng app'),
       h('div', { class: 'dot-legend', id: 'dot-legend' }, h('b', {}, 'Chấm màu trạng thái'),
         ...[['red', 'Đỏ — gấp: có tin khẩn cấp, được @nhắc tên (kể cả @All) hoặc cuộc gọi nhỡ chưa xem'],
@@ -192,6 +196,41 @@ export function startApp(api, root) {
     })();
     return sec;
   }
+  function soundSection(redraw) {
+    const p = getSoundPrefs();
+    const box = h('div', { class: 'snd-sec', id: 'snd-sec' }, h('b', {}, 'Chọn âm báo'), h('p', { class: 'muted sm' }, 'Mỗi loại một âm để nhận biết nhanh (giống Zalo). Có thể dùng tệp .mp3/.wav của bạn.'));
+    const row = (slot) => {
+      const file = h('input', { type: 'file', accept: 'audio/*,.mp3,.wav,.ogg,.m4a', hidden: true, id: 'snd-file-' + slot, onchange: async (e) => {
+        try { const n = await setCustomSound(slot, e.target.files[0]); toast('Đã dùng tệp: ' + n); redraw?.(); playSound(slot, { force: true }); } catch (er) { toast(er.message); } e.target.value = ''; } });
+      const sel = h('select', { class: 'select snd-select', id: 'snd-' + slot, 'aria-label': 'Âm cho ' + SLOTS[slot], onchange: (e) => {
+        const v = e.target.value;
+        if (v === 'custom-pick') { e.target.value = getSoundPrefs()[slot]; file.click(); return; }
+        setSoundPrefs({ [slot]: v }); if (v !== 'off') playSound(slot, { force: true });
+      } }, h('option', { value: 'off' }, 'Tắt'), ...SOUNDS.map((x) => h('option', { value: x.id }, x.name)),
+        customName(slot) ? h('option', { value: 'custom' }, 'Tệp của tôi: ' + customName(slot)) : null,
+        h('option', { value: 'custom-pick' }, 'Chọn tệp của tôi (.mp3, .wav)…'));
+      sel.value = p[slot] === 'custom' && !customName(slot) ? 'pichat' : p[slot];
+      return h('div', { class: 'snd-row' }, h('span', { class: 'snd-lbl sm' }, SLOTS[slot]), sel,
+        h('button', { class: 'btn sm snd-test', id: 'snd-test-' + slot, type: 'button', onclick: () => playSound(slot, { force: true }) }, 'Nghe thử'), file);
+    };
+    const vlab = h('span', { class: 'muted sm', id: 'snd-volume-val' }, Math.round(p.volume * 100) + '%');
+    box.append(row('urgent'), row('normal'), row('call'),
+      h('div', { class: 'snd-row' }, h('span', { class: 'snd-lbl sm' }, 'Âm lượng'),
+        h('input', { type: 'range', class: 'snd-volume', id: 'snd-volume', min: 0, max: 100, step: 5, value: Math.round(p.volume * 100), 'aria-label': 'Âm lượng',
+          oninput: (e) => { setSoundPrefs({ volume: e.target.value / 100 }); vlab.textContent = e.target.value + '%'; }, onchange: () => playSound('normal', { force: true }) }), vlab),
+    );
+    if (soundMuted()) box.append(h('p', { class: 'sm notify-state warn' }, 'Đang tắt tiếng tạm thời từ khay hệ thống của app Windows.'));
+    return box;
+  }
+  function desktopSection() {
+    if (isDesktop()) return h('div', { class: 'set-sec', id: 'desktop-sec' }, h('h4', {}, 'PiChat cho Windows'),
+      h('p', { class: 'muted sm' }, 'Bạn đang dùng app PiChat cho Windows. Biểu tượng ở góc phải thanh Taskbar nháy và kêu khi có tin; bấm X để thu xuống khay, chuột phải biểu tượng để Tắt tiếng 1 giờ / Thoát.'));
+    if (!showDownload()) return null;
+    return h('div', { class: 'set-sec', id: 'desktop-sec' }, h('h4', {}, 'PiChat cho Windows'),
+      h('p', { class: 'muted sm' }, 'Cài app để có biểu tượng PiChat ở góc phải thanh Taskbar: nháy và phát âm báo khi có tin, chấm đỏ/vàng/xanh, tự mở cùng Windows, tự cập nhật.'),
+      h('a', { class: 'btn primary', id: 'download-win', href: DOWNLOAD_URL, rel: 'noopener', download: '' }, 'Tải PiChat cho Windows'),
+      h('p', { class: 'muted sm' }, 'Windows 10/11 · miễn phí. Lần đầu mở, nếu Windows hiện "Windows đã bảo vệ máy tính của bạn", bấm "Thông tin bổ sung" → "Vẫn chạy".'));
+  }
   async function loadNotify() { try { S.notif = await api.getNotifySettings(); } catch { /* giữ mặc định */ } }
   async function ensurePinState() { if (S.hasPin === null) { try { S.hasPin = await api.hasPin(); } catch { S.hasPin = false; } } return S.hasPin; }
   async function openSettings() {
@@ -207,6 +246,7 @@ export function startApp(api, root) {
           S.hasPin ? h('button', { class: 'btn sm', id: 'pin-change', onclick: () => changePinFlow(draw) }, 'Đổi mã PIN') : h('button', { class: 'btn sm primary', id: 'pin-set', onclick: () => setPinFlow(draw) }, 'Đặt mã PIN'),
           S.hasPin ? h('button', { class: 'btn sm danger', id: 'pin-reset', onclick: () => resetPinFlow(draw) }, 'Quên mã PIN — cài lại') : null)),
       notifySection(draw),
+      desktopSection(),
       h('div', { class: 'set-sec', id: 'retention-note' }, h('h4', {}, 'Lưu trữ tệp'),
         h('p', { class: 'muted sm' }, `Ảnh, video, tệp và tin nhắn thoại trong trò chuyện được lưu ${keepDays} ngày, sau đó tự động xoá (tin nhắn chữ vẫn giữ). Cloud của tôi lưu vĩnh viễn.`)),
       h('p', { class: 'muted sm center' }, `PiChat · phiên bản ${__APP_VERSION__}`));
@@ -1312,9 +1352,12 @@ export function startApp(api, root) {
     const incoming = m.sender_id !== S.me.id && m.type !== 'system';
     const tagged = mentionedMe(m);
     const loud = incoming && fresh && S.notif.enabled && (!isMuted(c) || tagged) && (c?.type !== 'group' || S.notif.groups || tagged);
+    const hot = tagged || (m.meta?.priority === 'urgent' && !m.recalled_at) || (m.type === 'call_log' && ['missed', 'cancelled'].includes(m.meta?.status));
+    const ding = () => { if (S.notif.sound) playSound(hot ? 'urgent' : 'normal'); };
+    const toDesktop = () => sendNewMessage({ urgent: hot, conv: c.id, title: S.notif.preview ? (hot ? 'Gấp: ' : '') + convTitle(c) : 'PiChat', body: S.notif.preview ? `${nameOf(m.sender_id)}: ${snippet(m) || preview(c)}` : 'Bạn có tin nhắn mới' });
     if (S.active === m.conversation_id) {
       renderMessages(m.sender_id === S.me.id);
-      if (incoming && fresh) { clearTyping(m.conversation_id, m.sender_id); if (document.visibilityState === 'visible') markSeen(); else { api.mark(m.conversation_id, false).catch(() => {}); if (loud && S.notif.sound) beep(); } }
+      if (incoming && fresh) { clearTyping(m.conversation_id, m.sender_id); if (document.visibilityState === 'visible') markSeen(); else { api.mark(m.conversation_id, false).catch(() => {}); if (loud) { ding(); toDesktop(); } } }
     } else if (incoming && fresh) {
       c.unread = (c.unread || 0) + 1;
       if (tagged) c.mention_unread = (c.mention_unread || 0) + 1;
@@ -1323,10 +1366,10 @@ export function startApp(api, root) {
       api.mark(m.conversation_id, false).catch(() => {});
       clearTyping(m.conversation_id, m.sender_id);
       if (loud && !c.hidden) {
-        if (S.notif.sound) beep();
+        ding(); toDesktop();
         const txt = S.notif.preview ? `${tagged ? '[Nhắc đến bạn] ' : ''}${c.type === 'group' ? convTitle(c) + ' · ' : ''}${nameOf(m.sender_id)}: ${snippet(m) || preview(c)}` : 'Bạn có tin nhắn mới';
         toast(txt, { onClick: () => openConv(c.id), icon: avatar(S.profiles.get(m.sender_id) || { display_name: '?' }, 28), cls: 'msg-toast' });
-        if (document.hidden && !S.pushOn && 'Notification' in window && Notification.permission === 'granted') { try { const hot = tagged || m.meta?.priority === 'urgent'; const t0 = S.notif.preview ? convTitle(c) : 'PiChat'; new Notification(hot ? '🔴 Gấp: ' + t0 : t0, { body: S.notif.preview ? `${nameOf(m.sender_id)}: ${snippet(m)}` : 'Bạn có tin nhắn mới', tag: 'c-' + c.id, silent: !S.notif.sound, icon: `icons/icon-192-${hot ? 'red' : 'yellow'}.png`, badge: 'icons/badge-mono.png', requireInteraction: hot }); } catch {} }
+        if (!isDesktop() && document.hidden && !S.pushOn && 'Notification' in window && Notification.permission === 'granted') { try { const hot = tagged || m.meta?.priority === 'urgent'; const t0 = S.notif.preview ? convTitle(c) : 'PiChat'; new Notification(hot ? '🔴 Gấp: ' + t0 : t0, { body: S.notif.preview ? `${nameOf(m.sender_id)}: ${snippet(m)}` : 'Bạn có tin nhắn mới', tag: 'c-' + c.id, silent: !S.notif.sound, icon: `icons/icon-192-${hot ? 'red' : 'yellow'}.png`, badge: 'icons/badge-mono.png', requireInteraction: hot }); } catch {} }
       }
     }
     renderList(); renderBadges();
@@ -1395,6 +1438,8 @@ export function startApp(api, root) {
   (async () => {
     S.me = await api.me(); cacheProfiles([S.me]);
     renderEmptyThread();
+    initDesktop({ openConv: (id) => openConv(id), setMute: (until) => setMuteUntil(until) });
+    setIncomingRing(() => { if (!S.notif.sound || soundMuted()) return 'off'; const id = getSoundPrefs().call; if (id === 'pichat') return null; if (id === 'off') return 'off'; playSound('call', { loop: true, force: true }); return { stop: stopSound }; });
     await Promise.all([loadConvs(), loadContacts(), loadNotify()]);
     refreshPush(api).then((on) => { S.pushOn = on; });
     S.convs.filter((c) => c.unread > 0).forEach((c) => api.mark(c.id, false).catch(() => {}));

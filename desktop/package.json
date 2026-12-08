@@ -1,0 +1,35 @@
+{
+  "name": "pichat-desktop",
+  "productName": "PiChat",
+  "version": "0.7.0",
+  "description": "PiChat cho Windows — nhắn tin & gọi video, biểu tượng khay nháy khi có tin",
+  "author": "giaan group",
+  "license": "UNLICENSED",
+  "main": "src/main.js",
+  "private": true,
+  "scripts": {
+    "start": "electron .",
+    "test": "node --test test/tray-state.test.js",
+    "smoke": "node test/smoke.mjs",
+    "assets": "python3 scripts/gen-assets.py",
+    "dist": "electron-builder --win nsis --x64 --publish never",
+    "release": "electron-builder --win nsis --x64 --publish always"
+  },
+  "dependencies": {
+    "electron-updater": "^6.3.9"
+  },
+  "devDependencies": {
+    "electron": "^33.2.1",
+    "electron-builder": "^25.1.8"
+  },
+  "build": {
+    "appId": "vn.giaan.pichat",
+    "productName": "PiChat",
+    "copyright": "© giaan group",
+    "directories": { "output": "dist", "buildResources": "build" },
+    "files": ["src/**/*", "!src/test-hooks.js", "assets/**/*", "package.json"],
+    "win": { "target": [{ "target": "nsis", "arch": ["x64"] }], "icon": "build/icon.ico", "artifactName": "PiChat-Setup-${version}.${ext}" },
+    "nsis": { "oneClick": true, "perMachine": false, "createDesktopShortcut": true, "createStartMenuShortcut": true, "shortcutName": "PiChat", "runAfterFinish": true, "deleteAppDataOnUninstall": false },
+    "publish": [{ "provider": "github", "owner": "giaangroup-ui", "repo": "pichat", "releaseType": "release" }]
+  }
+}

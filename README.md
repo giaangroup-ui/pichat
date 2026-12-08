@@ -82,6 +82,16 @@ PICHAT_ENV=/đường/dẫn/env node qa/live-push.mjs   # thông báo đẩy th�
     Migration `010_status_dot.sql`: `list_conversations` thêm `urgent_unread`, `mention_unread`, `missed_calls`; kiểm tra meta tin gọi. Hiện ở: favicon tab (logo + chấm + số), tiêu đề "(3)",
     thanh trái Tin nhắn, danh sách trò chuyện, ảnh đại diện góc trên (chấm xanh khi yên). Cài đặt → Thông báo: chú thích 3 màu + công tắc bật/tắt (lưu trên thiết bị).
     Thông báo đẩy: biểu tượng lớn có chấm đỏ/vàng, biểu tượng nhỏ đơn sắc Android, tiêu đề "Gấp:" và giữ trên màn hình khi gấp. Test: `tests/status.test.mjs`, `qa/live-dot.mjs`.
+  - v0.7.0: **PiChat cho Windows + âm báo tuỳ chỉnh.** App Electron ở `desktop/` mở trang PiChat thật (giữ đăng nhập trong `persist:pichat`), biểu tượng khay có chấm
+    xanh/vàng/đỏ, **nháy** khi có tin (vàng 550 ms, đỏ 300 ms) cho tới khi mở/đọc, nháy nút taskbar (`flashFrame`), biểu tượng phủ taskbar có số, thông báo Windows (im lặng —
+    âm do trang web phát nên không bị kêu đôi), bấm thông báo mở đúng chat. Bấm X → ẩn xuống khay; menu khay: Mở PiChat, Tắt tiếng 1 giờ, Khởi động cùng Windows, Thoát; chỉ 1 cửa sổ.
+    Tự cập nhật bằng electron-updater từ GitHub Releases. Cầu nối `window.pichatDesktop` (`desktop/src/preload.js`, web: `web/src/desktop.js`).
+    Đóng gói: đẩy tag `vX.Y.Z` (trùng `desktop/package.json`) → workflow `.github/workflows/desktop.yml` (windows-latest, chỉ dùng GITHUB_TOKEN) đăng `PiChat-Setup-X.Y.Z.exe`,
+    `PiChat-Setup.exe` (tên cố định cho nút tải) và `latest.yml`. Bản cài chưa ký số → SmartScreen: **Thông tin bổ sung → Vẫn chạy**.
+    Âm báo (web + PWA + app): Cài đặt → Thông báo → *Chọn âm báo*: riêng cho tin gấp / tin thường / cuộc gọi đến, 11 âm có sẵn (`web/public/sounds`, tự tạo bằng
+    `web/scripts/gen-sounds.py`, không bản quyền), "Tắt", tệp .mp3/.wav của bạn (≤1,5 MB, lưu trên máy), âm lượng, Nghe thử (`web/src/sounds.js`).
+    Nút **Tải PiChat cho Windows** ở màn đăng nhập và Cài đặt. Test: `cd desktop && npm test` (logic nháy), `npm run smoke` (Electron thật dưới xvfb với bản demo),
+    `qa/live-sounds-bridge.mjs` (trang thật). Tài nguyên khay: `python3 desktop/scripts/gen-assets.py`.
 - **Logo:** `python3 web/scripts/gen-icons.py <logo.png>` sinh favicon/apple-touch/PWA/maskable và cập nhật theme-color.
 
 ## Còn thiếu (cần chủ dự án)

@@ -2,6 +2,7 @@
 import { h, avatar, fmtDur, toast } from './util.js';
 import { ic } from './icons.js';
 import { startRing, stopRing, endTone } from './sound.js';
+import { isDesktop, sendNewMessage } from './desktop.js';
 
 const RING_TIMEOUT = 40000;
 
@@ -181,7 +182,8 @@ export function createCallManager(api, { profileOf, onLog }) {
     buildUi(peer, call.kind); setState('ringing');
     startRing(false);
     cur.ringTimeout = setTimeout(() => { if (cur?.state === 'ringing') finish('missed', false); }, RING_TIMEOUT);
-    if (document.hidden && 'Notification' in window && Notification.permission === 'granted') {
+    if (isDesktop()) sendNewMessage({ urgent: true, call: true, conv: call.conversation_id, title: `Cuộc gọi đến từ ${peer?.display_name || 'ai đó'}`, body: `Cuộc gọi ${call.kind === 'video' ? 'video' : 'thoại'} — bấm để mở PiChat` });
+    else if (document.hidden && 'Notification' in window && Notification.permission === 'granted') {
       try { new Notification('PiChat', { body: `${peer?.display_name} đang gọi ${call.kind === 'video' ? 'video' : 'thoại'}…`, tag: 'call-' + call.id }); } catch {}
     }
   }

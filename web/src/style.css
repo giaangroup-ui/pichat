@@ -463,3 +463,10 @@ body.in-thread .shell { grid-template-rows: 1fr; }
 .tab-badge.sdot-badge[data-level="yellow"] { background: #fbc02d; color: #3e2f00; }
 .dot-legend { display: flex; flex-direction: column; gap: 6px; padding: 10px 0 4px; border-top: 1px solid var(--line); margin-top: 6px; }
 .dot-legend-row { display: flex; align-items: center; gap: 10px; }
+/* âm báo tuỳ chỉnh */
+.snd-sec { display: flex; flex-direction: column; gap: 8px; padding: 10px 0; border-top: 1px solid var(--line); }
+.snd-row { display: grid; grid-template-columns: minmax(110px, 1fr) minmax(140px, 1.3fr) auto; align-items: center; gap: 8px; }
+.snd-lbl { color: var(--text); } .snd-select { width: 100%; min-width: 0; }
+.snd-volume { width: 100%; accent-color: var(--blue, #0444fc); }
+.login-download { margin: 12px auto 0; display: inline-flex; align-self: center; }
+@media (max-width: 480px) { .snd-row { grid-template-columns: 1fr auto; } .snd-row .snd-lbl { grid-column: 1 / -1; } }

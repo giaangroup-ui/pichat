@@ -4,3 +4,4 @@ web/dist-qa/
 .env*.local
 .env.production
 qa/test-image.png
+desktop/dist/
