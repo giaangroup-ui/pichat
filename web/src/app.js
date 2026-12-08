@@ -15,6 +15,7 @@ import { setFavicon } from './favicon.js';
 import { SOUNDS, SLOTS, getSoundPrefs, setSoundPrefs, setCustomSound, customName, playSound, stopSound, setMuteUntil, isMuted as soundMuted } from './sounds.js';
 import { setIncomingRing } from './sound.js';
 import { makeVideoPoster, isVideoAttachment, isVideoPreview, videoLabel } from './video.js';
+import { presenceText, exactStamp } from './time.js';
 import { isDesktop, sendStatus, sendNewMessage, initDesktop, showDownload, DOWNLOAD_URL } from './desktop.js';
 
 const REACTS = ['❤️', '👍', '😆', '😮', '😭', '😡'];
@@ -174,6 +175,15 @@ export function startApp(api, root, user) {
     else toast('Đóng thẻ trình duyệt để thoát — PiChat vẫn giữ đăng nhập cho lần sau.');
   }
   // ───── Thông báo (cài đặt đồng bộ máy chủ + thiết bị) ─────
+  function presenceSection() {
+    const on = S.me?.show_activity !== false;
+    return h('div', { class: 'set-sec', id: 'presence-sec' }, h('h4', {}, 'Trạng thái truy cập'),
+      h('label', { class: 'switch-row' }, h('span', { class: 'sw-txt' }, h('b', {}, 'Hiện trạng thái truy cập'), h('span', { class: 'muted sm' }, 'Cho bạn bè biết bạn đang hoạt động hoặc lần cuối truy cập. Khi tắt, người khác chỉ thấy tên bạn, không thấy "Đang hoạt động" hay lần cuối truy cập.')),
+        h('input', { type: 'checkbox', class: 'switch', id: 'presence-toggle', checked: on, onchange: async (e) => {
+          const v = e.target.checked;
+          try { await api.updateProfile({ show_activity: v }); S.me.show_activity = v; toast(v ? 'Đã bật trạng thái truy cập' : 'Đã ẩn trạng thái truy cập'); } catch (er) { e.target.checked = !v; toast(viError(er)); }
+        } })));
+  }
   function fxSection() {
     return h('div', { class: 'set-sec', id: 'fx-sec' }, h('h4', {}, 'Hiệu ứng'),
       h('label', { class: 'switch-row' }, h('span', { class: 'sw-txt' }, h('b', {}, 'Hiện hiệu ứng tin nhắn'), h('span', { class: 'muted sm' }, 'Màn hình ngả hồng, nụ hôn, hoa… khi nhận tin mà người gửi chọn kèm hiệu ứng (mỗi tin chỉ chạy một lần, chạm để bỏ qua). Máy bật "Giảm chuyển động" thì chỉ đổi màu nhẹ.')),
@@ -269,6 +279,7 @@ export function startApp(api, root, user) {
           S.hasPin ? h('button', { class: 'btn sm', id: 'pin-change', onclick: () => changePinFlow(draw) }, 'Đổi mã PIN') : h('button', { class: 'btn sm primary', id: 'pin-set', onclick: () => setPinFlow(draw) }, 'Đặt mã PIN'),
           S.hasPin ? h('button', { class: 'btn sm danger', id: 'pin-reset', onclick: () => resetPinFlow(draw) }, 'Quên mã PIN — cài lại') : null)),
       notifySection(draw),
+      presenceSection(),
       fxSection(),
       desktopSection(),
       h('div', { class: 'set-sec', id: 'retention-note' }, h('h4', {}, 'Lưu trữ tệp'),
@@ -543,7 +554,7 @@ export function startApp(api, root, user) {
           if (sort !== 'online' && L !== letter) { letter = L; out.push(h('div', { class: 'az' }, L)); }
           out.push(h('div', { class: 'person clickable', onclick: (e) => { if (!e.target.closest('.icon-btn, a')) chatWith(c.profile.id); } },
             avatar(c.profile, 44, S.online.has(c.profile.id)),
-            h('div', { class: 'person-main' }, h('b', {}, c.profile.display_name), h('span', { class: 'muted' }, S.online.has(c.profile.id) ? 'Đang hoạt động' : lastSeenText(c.profile.last_seen)), c.phone ? h('a', { class: 'muted sm friend-phone', href: 'tel:' + c.phone }, fmtPhone(c.phone)) : null),
+            h('div', { class: 'person-main' }, h('b', {}, c.profile.display_name), h('span', { class: 'muted' }, contactPresence(c.profile)), c.phone ? h('a', { class: 'muted sm friend-phone', href: 'tel:' + c.phone }, fmtPhone(c.phone)) : null),
             h('div', { class: 'person-act' }, iconBtn('phone', 'Gọi thoại', () => callUser(c.profile, 'voice')), iconBtn('video', 'Gọi video', () => callUser(c.profile, 'video')))));
         });
         listBox.replaceChildren(...(out.length ? out : [h('p', { class: 'muted pad' }, friends.length ? 'Không có bạn bè phù hợp' : 'Tìm bạn bè bằng Gmail, số điện thoại hoặc @tên người dùng ở ô phía trên.')]));
@@ -852,10 +863,36 @@ export function startApp(api, root, user) {
     renderThreadHead(); updateSendBtn();
     if (innerWidth >= 900) T.input.focus();
   }
+  // trạng thái truy cập của người kia trong chat 1-1: "Đang hoạt động" nếu đang mở app (presence), nếu không thì mốc = max(last_seen, tin cuối họ gửi)
+  const peerMember = (c, peer) => (c?.members || []).find((m) => m.id === peer?.id) || {};
+  function peerLastActive(c, peer) {
+    if (!peer) return null;
+    const mm = peerMember(c, peer), pr = S.profiles.get(peer.id) || {};
+    const ts = [mm.last_seen, mm.last_msg_at, pr.last_seen, pr.last_msg_at, S.peerMsgAt?.get(peer.id)].filter(Boolean).map((x) => new Date(x).getTime());
+    return ts.length ? new Date(Math.max(...ts)).toISOString() : null;
+  }
+  const peerHidden = (c, peer) => { const mm = peerMember(c, peer), pr = S.profiles.get(peer?.id) || {}; return mm.show_activity === false || pr.show_activity === false; };
+  function peerPresence(c, peer) {
+    if (!peer) return '';
+    if (peerHidden(c, peer)) return '';
+    return presenceText(peerLastActive(c, peer), S.online.has(peer.id));
+  }
+  function contactPresence(p) {
+    if (!p || p.show_activity === false) return '';
+    const ts = [p.last_seen, p.last_msg_at, S.peerMsgAt?.get(p.id)].filter(Boolean).map((x) => new Date(x).getTime());
+    return presenceText(ts.length ? new Date(Math.max(...ts)).toISOString() : null, S.online.has(p.id));
+  }
+  // ghi nhận giờ tin cuối của từng người gửi (để trạng thái truy cập không bao giờ cũ hơn tin họ vừa gửi)
+  function noteSenderActivity(m) {
+    if (!m || !m.sender_id || m.sender_id === S.me?.id || m._pending || m.type === 'system') return;
+    S.peerMsgAt ||= new Map();
+    const prev = S.peerMsgAt.get(m.sender_id);
+    if (!prev || new Date(m.created_at) > new Date(prev)) S.peerMsgAt.set(m.sender_id, m.created_at);
+  }
   function renderThreadHead() {
     const c = convById(S.active); if (!c || !T.head) return;
     const peer = others(c)[0];
-    const sub = c.is_self ? 'Lưu và đồng bộ dữ liệu giữa các thiết bị' : c.type === 'group' ? `${c.members.length} thành viên` : S.online.has(peer?.id) ? 'Vừa truy cập' : lastSeenText(S.profiles.get(peer?.id)?.last_seen || peer?.last_seen);
+    const sub = c.is_self ? 'Lưu và đồng bộ dữ liệu giữa các thiết bị' : c.type === 'group' ? `${c.members.length} thành viên` : peerPresence(c, peer);
     T.head.replaceChildren(
       iconBtn('back', 'Quay lại', () => (location.hash = ''), 'back-btn'),
       h('button', { class: 'thread-ava', 'aria-label': 'Thông tin hội thoại', onclick: () => setSide(!S.side) }, convAvatar(c, 44)),
@@ -1490,6 +1527,31 @@ export function startApp(api, root, user) {
     audio.onended = () => { btn.replaceChildren(ic('play')); bar.style.width = '0'; time.textContent = fmtDur(a.duration || 0); };
     return h('div', { class: 'voice' }, btn, h('div', { class: 'vp-track' }, ...Array.from({ length: 28 }, (_, i) => h('i', { style: `height:${30 + Math.abs(Math.sin(i * 1.7 + (a.size || 1))) * 70}%` })), bar), time);
   }
+  // Chi tiết tin nhắn: mốc thời gian đầy đủ theo giờ máy người xem (HH:mm:ss, dd/mm/yyyy) — dùng để đối chiếu
+  function messageDetails(m) {
+    const c = convById(m.conversation_id);
+    const row = (k, v) => v ? h('div', { class: 'md-row' }, h('span', { class: 'md-k' }, k), h('b', { class: 'md-v' }, v)) : null;
+    const rs = (S.reads.get(m.conversation_id) || []).filter((r) => r.user_id !== S.me.id);
+    const r = c?.type === 'direct' ? rs[0] : null;
+    const mine = m.sender_id === S.me.id;
+    const tz = (() => { try { return Intl.DateTimeFormat().resolvedOptions().timeZone; } catch { return ''; } })();
+    const kind = m.type === 'call_log' ? 'Cuộc gọi' : isVideoPreview(m) ? 'Video' : m.type === 'image' ? 'Hình ảnh' : m.type === 'file' ? 'Tệp' : m.type === 'voice' ? 'Tin nhắn thoại' : m.type === 'sticker' ? 'Sticker' : 'Tin nhắn';
+    const body = h('div', { class: 'msg-details', id: 'msg-details' },
+      row('Loại', kind),
+      row('Người gửi', nameOf(m.sender_id)),
+      row(m.type === 'call_log' ? 'Ghi lúc' : 'Đã gửi', exactStamp(m.created_at) + (m._pending ? ' (đang gửi)' : '')),
+      m.type === 'call_log' && m.meta?.started_at ? row('Bắt đầu gọi', exactStamp(m.meta.started_at)) : null,
+      m.type === 'call_log' && m.meta?.answered_at ? row('Bắt máy', exactStamp(m.meta.answered_at)) : null,
+      m.type === 'call_log' && m.meta?.ended_at ? row('Kết thúc', exactStamp(m.meta.ended_at)) : null,
+      m.type === 'call_log' && m.meta?.status === 'ended' ? row('Thời lượng', fmtDur(m.meta.duration)) : null,
+      m.recalled_at ? row('Đã thu hồi', exactStamp(m.recalled_at)) : null,
+      m.edited_at ? row('Đã sửa', exactStamp(m.edited_at)) : null,
+      mine && r && r.last_delivered_at >= m.created_at ? row('Đã nhận (mốc đã nhận của người nhận)', exactStamp(r.last_delivered_at)) : null,
+      mine && r && r.last_read_at >= m.created_at ? row('Đã xem (mốc đã xem của người nhận)', exactStamp(r.last_read_at)) : null,
+      m.attachment?.name ? row('Tệp', `${m.attachment.name}${m.attachment.size ? ' · ' + fmtSize(m.attachment.size) : ''}`) : null,
+      h('div', { class: 'muted sm md-tz' }, `Giờ theo múi giờ máy bạn${tz ? ' (' + tz + ')' : ''}. Giờ gửi do máy chủ ghi.`));
+    modal('Chi tiết tin nhắn', body, (close) => [h('button', { class: 'btn primary', onclick: close }, 'Đóng')]);
+  }
   function msgMenu(e, m) {
     document.querySelector('.react-pop')?.remove();
     const mine = m.sender_id === S.me.id;
@@ -1504,6 +1566,7 @@ export function startApp(api, root, user) {
       live && m.type === 'image' && !m.attachment_expired_at ? ['copy', 'Sao chép ảnh (tải về)', () => download(m.attachment)] : null,
       live && !['call_log'].includes(m.type) ? ['pin', m.pinned_at ? 'Bỏ ghim tin nhắn' : 'Ghim tin nhắn', () => api.pinMessage(m.id, !m.pinned_at).then(() => { toast(m.pinned_at ? 'Đã bỏ ghim' : 'Đã ghim tin nhắn'); loadPinned(m.conversation_id); }).catch((er) => toast(viError(er)))] : null,
       live ? [starred ? 'starFill' : 'star', starred ? 'Bỏ đánh dấu tin nhắn' : 'Đánh dấu tin quan trọng', () => starMsg(m, !starred)] : null,
+      ['info', 'Xem chi tiết tin nhắn', () => messageDetails(m)],
       '-',
       mine && live && ['text', 'image', 'file', 'voice', 'sticker', 'poll', 'reminder', 'note'].includes(m.type) ? ['undo', 'Thu hồi', async () => { try { await api.recall(m.id); } catch (er) { toast(viError(er)); } }, 'danger'] : null,
       ['trash', 'Xoá chỉ ở phía tôi', () => hideMsg(m), 'danger'],
@@ -1571,6 +1634,7 @@ export function startApp(api, root, user) {
   // ───────────────────────── realtime ─────────────────────────
   function onMessage(m) {
     if (!m) return;
+    noteSenderActivity(m);
     const list = S.msgs.get(m.conversation_id);
     if (!m._pending && m.sender_id === S.me.id && list) { const lo = list.find((x) => sameOut(x, m)); if (lo) { settleLocal(lo, m); return; } }
     const fresh = !list?.some((x) => x.id === m.id);
@@ -1668,7 +1732,7 @@ export function startApp(api, root, user) {
   const onDocClick = (e) => { if (T.panel && !T.panel.hidden && !e.target.closest('.sticker-panel, .tool-sticker, .emoji-btn, .panel-btn')) T.panel.hidden = true; };
   document.addEventListener('pointerdown', onDocClick);
   const remTimer = setInterval(checkReminders, 15000); setTimeout(checkReminders, 3000);
-  const clock = setInterval(() => { if (S.tab === 'chats' && !S.filter && !document.querySelector('.ctx-menu')) renderChats(); }, 60000);
+  const clock = setInterval(() => { if (S.tab === 'chats' && !S.filter && !document.querySelector('.ctx-menu')) renderChats(); if (S.active) renderThreadHead(); }, 30000);
 
   (async () => {
     const boot = readBoot();

@@ -3,7 +3,7 @@ import { emitter, rid, extOf } from './emitter.js';
 
 const URL_ = import.meta.env.VITE_SUPABASE_URL;
 const KEY = import.meta.env.VITE_SUPABASE_ANON_KEY;
-const PCOLS = 'id,username,display_name,avatar_url,last_seen,created_at'; // cột phone bị ẩn (chỉ đọc qua RPC friend_phones)
+const PCOLS = 'id,username,display_name,avatar_url,last_seen,created_at,show_activity'; // cột phone bị ẩn (chỉ đọc qua RPC friend_phones)
 
 export function iceServers() {
   const list = [{ urls: 'stun:stun.l.google.com:19302' }];
@@ -71,6 +71,19 @@ export async function createSupabaseBackend() {
     onProgress?.(1);
   }
 
+  // lần truy cập cuối: cập nhật khi mở app, quay lại tab, mỗi 60 giây khi đang mở, khi gửi tin, khi rời trang
+  let seenAt = 0;
+  function touchSeen(force) {
+    if (!user) return;
+    if (!force && Date.now() - seenAt < 20000) return;
+    seenAt = Date.now(); sb.rpc('touch_last_seen').then(() => {}, () => {});
+  }
+  const onVisSeen = () => { if (document.visibilityState === 'visible') { touchSeen(true); try { onlineChan?.track({ at: Date.now() }); } catch {} } };
+  document.addEventListener('visibilitychange', onVisSeen);
+  window.addEventListener('focus', () => touchSeen());
+  window.addEventListener('pageshow', () => touchSeen());
+  window.addEventListener('pagehide', () => touchSeen(true));
+
   async function startRealtime() {
     await sb.realtime.setAuth();
     dbChan = sb.channel('db-' + user.id)
@@ -88,8 +101,8 @@ export async function createSupabaseBackend() {
     onlineChan = sb.channel('online', { config: { private: true, presence: { key: user.id } } });
     onlineChan.on('presence', { event: 'sync' }, () => ev.emit('presence', new Set(Object.keys(onlineChan.presenceState()))))
       .subscribe((s) => { if (s === 'SUBSCRIBED') onlineChan.track({ at: Date.now() }); });
-    sb.rpc('touch_last_seen');
-    seenTimer = setInterval(() => sb.rpc('touch_last_seen'), 60000);
+    touchSeen();
+    seenTimer = setInterval(() => { if (document.visibilityState === 'visible') touchSeen(); }, 60000);
   }
   function stopRealtime() {
     clearInterval(seenTimer);
@@ -99,6 +112,7 @@ export async function createSupabaseBackend() {
 
   const api = {
     mode: 'supabase',
+    touchSeen: (f) => touchSeen(f),
     on: ev.on,
     iceServers,
     async init() {
@@ -144,6 +158,7 @@ export async function createSupabaseBackend() {
     async updatePassword(password) { ok(await sb.auth.updateUser({ password })); api.recovery = false; },
     async signOut() { await sb.auth.signOut(); },
 
+    async presence(ids) { return ids.length ? ok(await sb.rpc('get_presence', { ids })) : []; },
     async me() { return ok(await sb.from('profiles').select(PCOLS).eq('id', user.id).single()); },
     async updateProfile(patch) { return ok(await sb.from('profiles').update(patch).eq('id', user.id).select(PCOLS).single()); },
     async uploadAvatar(file) {
@@ -151,7 +166,13 @@ export async function createSupabaseBackend() {
       ok(await sb.storage.from('avatars').upload(path, file, { contentType: file.type, upsert: true }));
       return sb.storage.from('avatars').getPublicUrl(path).data.publicUrl;
     },
-    async profiles(ids) { return ids.length ? ok(await sb.from('profiles').select(PCOLS).in('id', ids)) : []; },
+    async profiles(ids) {
+      if (!ids.length) return [];
+      const rows = ok(await sb.from('profiles').select(PCOLS).in('id', ids));
+      // trạng thái truy cập qua RPC (ẩn nếu người đó tắt "Hiện trạng thái truy cập")
+      try { const pr = ok(await sb.rpc('get_presence', { ids })); const map = new Map((pr || []).map((x) => [x.id, x])); rows.forEach((r) => { const x = map.get(r.id); if (x) { r.last_seen = x.last_seen; r.last_msg_at = x.last_msg_at; r.show_activity = x.show_activity; } }); } catch { /* bản cũ */ }
+      return rows;
+    },
     async myInviteCode() { return ok(await sb.rpc('my_invite_code')); },
     async resetInviteCode() { return ok(await sb.rpc('reset_invite_code')); },
     async inviteInfo(code) { return (ok(await sb.rpc('invite_info', { code })) || [])[0] || null; },
@@ -196,7 +217,8 @@ export async function createSupabaseBackend() {
         extra = (await Promise.resolve(extra).catch(() => ({}))) || {};
         attachment = { path, name: file.name || path.split('/').pop(), size: file.size, mime: file.type, ...extra, ...(hasThumb ? { thumb: true } : {}) };
       }
-      return ok(await sb.from('messages').insert({ conversation_id: conv, sender_id: user.id, type, body, attachment, meta, reply_to, ...(effect ? { effect } : {}) }).select().single());
+      const row = ok(await sb.from('messages').insert({ conversation_id: conv, sender_id: user.id, type, body, attachment, meta, reply_to, ...(effect ? { effect } : {}) }).select().single());
+      touchSeen(true); return row;
     },
     async recall(id) { ok(await sb.rpc('recall_message', { msg: id })); },
     // ── kiểu Zalo (006) ──

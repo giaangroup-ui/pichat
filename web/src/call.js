@@ -221,7 +221,7 @@ export function createCallManager(api, { profileOf, onLog }) {
       if (c.call) api.updateCall(c.call.id, { status, ended_at: new Date().toISOString() }).catch(() => {});
     }
     if (c.role === 'caller' && c.call) {
-      onLog?.(c.conv, { kind: c.kind, status, duration, call_id: c.call.id });
+      onLog?.(c.conv, { kind: c.kind, status, duration, call_id: c.call.id, started_at: c.call.created_at || null, answered_at: c.call.answered_at || null, ended_at: c.call.ended_at || null });
     }
     qa.history.push({ role: c.role, status, duration, kind: c.kind });
     const msg = { ended: `Kết thúc · ${fmtDur(duration)}`, declined: c.role === 'caller' ? 'Người nhận bận' : 'Đã từ chối', missed: c.role === 'caller' ? 'Không trả lời' : 'Cuộc gọi nhỡ', cancelled: 'Đã huỷ' }[status] || 'Đã kết thúc';

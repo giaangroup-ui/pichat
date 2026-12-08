@@ -1,3 +1,4 @@
+import { dayLabelFull } from './time.js';
 export const $ = (sel, root = document) => root.querySelector(sel);
 export const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]);
 export function h(tag, attrs = {}, ...kids) {
@@ -31,7 +32,8 @@ export function groupAvatar(members, size = 44) {
 const pad = (n) => String(n).padStart(2, '0');
 export const hhmm = (d) => { d = new Date(d); return `${pad(d.getHours())}:${pad(d.getMinutes())}`; };
 const sameDay = (a, b) => a.getFullYear() === b.getFullYear() && a.getMonth() === b.getMonth() && a.getDate() === b.getDate();
-export function dayLabel(d) {
+export function dayLabel(d) { return dayLabelFull(d); }
+function _dayLabelOld(d) {
   d = new Date(d); const t = new Date(); const y = new Date(Date.now() - 864e5);
   if (sameDay(d, t)) return 'Hôm nay';
   if (sameDay(d, y)) return 'Hôm qua';
