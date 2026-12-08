@@ -71,6 +71,12 @@ PICHAT_ENV=/đường/dẫn/env node qa/live-push.mjs   # thông báo đẩy th�
     Secrets function: `PICHAT_VAPID_PUBLIC_KEY`, `PICHAT_VAPID_PRIVATE_KEY`, `PICHAT_PUSH_WEBHOOK_SECRET` (khoá riêng chỉ ở Supabase secrets, không có trong git).
     Deploy: `supabase functions deploy pichat-push --project-ref fkccxzworbmxonqtqnnl --use-api --no-verify-jwt`. Test thật: `qa/live-push.mjs`.
     **Trên điện thoại:** Cài đặt → Thông báo → "Bật thông báo trên thiết bị này" → Cho phép. iPhone: Safari → Chia sẻ → Thêm vào MH chính → mở PiChat từ màn hình chính rồi bật.
+  - v0.6.2: **Tự xoá tệp đính kèm cũ.** Ảnh/video/tệp/ghi âm trong trò chuyện bị xoá sau **90 ngày** (một giá trị cấu hình duy nhất:
+    `update public.pichat_private_config set value='60' where key='retention_days'`, tối thiểu 7). Chạy mỗi đêm **03:00 giờ VN (20:00 UTC)** bằng pg_cron (`pichat-retention`, cron `0 20 * * *`)
+    → `pichat_retention_run()` → pg_net → Edge Function `supabase/functions/pichat-retention` (khoá `x-pichat-secret`; URL lưu ở `pichat_private_config.retention_url`).
+    Logic chọn nằm trong SQL (`retention_select`, migration `009_retention.sql`): chỉ bucket `chat`, đường dẫn `conv/…`, loại **Cloud của tôi**, avatars, sticker/app assets; không bao giờ xoá dòng tin nhắn hay chữ.
+    Xoá qua Storage API (service role phía máy chủ, theo lô 100, tối đa 2000 tệp/đêm, chạy lại an toàn), xoá xong mới đánh dấu `messages.attachment_expired_at` và bỏ `path`
+    → app hiện "Ảnh/Video/File/Tin nhắn thoại đã hết hạn". Chạy thử không xoá: POST `{"type":"dry_run"}` tới hàm (kèm khoá) → `{files, bytes}`. Test thật: `qa/live-retention.mjs`.
 - **Logo:** `python3 web/scripts/gen-icons.py <logo.png>` sinh favicon/apple-touch/PWA/maskable và cập nhật theme-color.
 
 ## Còn thiếu (cần chủ dự án)

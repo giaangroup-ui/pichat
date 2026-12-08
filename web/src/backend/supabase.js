@@ -194,7 +194,9 @@ export async function createSupabaseBackend() {
     },
     async mark(conv, seen) { await sb.rpc('mark_conversation', { conv, seen }); },
     async reads(conv) { return ok(await sb.from('message_reads').select('*').eq('conversation_id', conv)); },
+    async retentionDays() { return Number(ok(await sb.rpc('app_retention_days'))) || 90; },
     async fileUrl(path) {
+      if (!path) throw new Error('File đã hết hạn');
       const c = urlCache.get(path);
       if (c && c.exp > Date.now()) return c.url;
       const d = ok(await sb.storage.from('chat').createSignedUrl(path, 3600));

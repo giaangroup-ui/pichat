@@ -25,6 +25,10 @@ function seed() {
   let i = 0;
   const msg = (c, u, body, mins, type = 'text', extra = {}) => ({ id: `d2000000-0000-4000-8000-${String(++i).padStart(12, '0')}`, conversation_id: c, sender_id: u ? U[u].id : null, type, body, attachment: null, meta: null, reply_to: null, created_at: ago(mins), recalled_at: null, ...extra });
   const messages = [
+    msg(ab, 'b', null, 140000, 'image', { attachment: { name: 'phoi-canh.jpg', size: 380000, mime: 'image/jpeg' }, attachment_expired_at: ago(100) }),
+    msg(ab, 'b', null, 139990, 'file', { attachment: { name: 'bang-khoi-luong.xlsx', size: 91000, mime: 'application/vnd.ms-excel' }, attachment_expired_at: ago(100) }),
+    msg(ab, 'a', null, 139980, 'voice', { attachment: { name: 'ghi-am.webm', size: 20000, mime: 'audio/webm', duration: 12 }, attachment_expired_at: ago(100) }),
+    msg(ab, 'b', null, 139970, 'file', { attachment: { name: 'cong-trinh.mp4', size: 9000000, mime: 'video/mp4' }, attachment_expired_at: ago(100) }),
     msg(ab, 'b', 'Anh ơi, em gửi bản vẽ mặt bằng tầng 2 rồi nhé', 1500),
     msg(ab, 'a', 'Ok em, anh xem chiều nay', 1490),
     msg(ab, 'b', 'Mai họp lúc 9h anh nhé 👍', 300),
@@ -280,6 +284,7 @@ export async function createDemoBackend() {
     },
     async pinnedMessages(conv) { const s = load(); return s.messages.filter((m) => m.conversation_id === conv && m.pinned_at && visible(s, m)).sort((a, b) => b.pinned_at.localeCompare(a.pinned_at)).slice(0, 3); },
     async setConvPrefs(conv, patch) { const s = load(); if (!isMember(s, conv)) fail('not a member'); const r = { ...(s.prefs.find((p) => p.user_id === uid && p.conversation_id === conv) || { user_id: uid, conversation_id: conv }), ...patch, updated_at: now() }; put('prefs', r); change('prefs', 'UPDATE', r); },
+    async retentionDays() { return 90; },
     async hasPin() { return delay(!!load().pins.find((p) => p.user_id === uid)); },
     async setPin(newPin, oldPin = null) {
       if (!/^\d{4}$/.test(newPin || '')) fail('invalid pin');

@@ -477,6 +477,20 @@ try {
     assert(!(await B2.evaluate(() => [...document.querySelectorAll('.toast')].some((t) => t.textContent.includes('không được kêu')))), 'đã tắt thông báo mà vẫn hiện toast');
     await convMenu(B2, 'Anh Giáp'); await clickItem(B2, 'Bật thông báo');
   });
+  await step('lưu trữ 90 ngày: ghi chú trong Cài đặt; tệp hết hạn hiện "đã hết hạn" (ảnh/file/ghi âm/video), nút tải/phát không lỗi', async () => {
+    await B2.click('#rail-gear'); await clickItem(B2, 'Cài đặt');
+    await B2.waitForSelector('#retention-note');
+    const note = await B2.$eval('#retention-note', (e) => e.textContent);
+    assert(/90 ngày/.test(note) && /Cloud của tôi lưu vĩnh viễn/.test(note), 'ghi chú sai: ' + note);
+    await B2.evaluate(() => document.querySelector('.modal-bg')?.remove());
+    await clickConv(B2, 'Anh Giáp'); await B2.waitForSelector('.composer-input');
+    await B2.waitForFunction(() => document.querySelectorAll('.expired-card').length >= 4, { timeout: 10000 });
+    const kinds = await B2.$$eval('.expired-card', (c) => c.map((x) => x.dataset.kind + ':' + x.textContent));
+    for (const k of ['image:Ảnh đã hết hạn', 'file:File đã hết hạn', 'voice:Tin nhắn thoại đã hết hạn', 'video:Video đã hết hạn']) assert(kinds.some((x) => x.startsWith(k)), 'thiếu ' + k + ' trong ' + kinds.join('|'));
+    assert(!(await B2.$('.expired-card button, .expired-card a, .msg[data-type="image"] img[src=""]')), 'placeholder không được có nút/link hỏng');
+    await B2.evaluate(() => document.querySelector('.expired-card').scrollIntoView({ block: 'center' })); await sleep(200);
+    await shot(B2, '15-file-expired.png');
+  });
   let qaDesk;
   await step('desktop: gọi video WebRTC 1-1 kết nối thành công', async () => {
     await clickConv(A2, 'Minh Thư'); await clickConv(B2, 'Anh Giáp');

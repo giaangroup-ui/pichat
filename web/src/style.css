@@ -447,3 +447,7 @@ body.in-thread .shell { grid-template-rows: 1fr; }
 .notify-dev { display: flex; flex-direction: column; gap: 8px; padding: 4px 0 10px; }
 .notify-state { margin: 0; line-height: 1.45; } .notify-state.ok { color: #12b76a; } .notify-state.warn { color: #f5a524; }
 .toast.msg-toast { align-items: center; } .toast .toast-ic .avatar { flex: none; }
+/* tệp đã hết hạn (Zalo) */
+.expired-card { display: flex; align-items: center; gap: 12px; min-width: 220px; max-width: 280px; padding: 12px 14px; border-radius: 12px; background: var(--hover, #ffffff12); border: 1px dashed var(--line); color: var(--muted, #9aa3b2); }
+.expired-ic { flex: none; width: 40px; height: 40px; border-radius: 10px; display: grid; place-items: center; background: var(--line); opacity: .8; }
+.expired-txt { display: flex; flex-direction: column; gap: 2px; min-width: 0; } .expired-txt b { font-weight: 500; color: var(--text, inherit); overflow-wrap: anywhere; }

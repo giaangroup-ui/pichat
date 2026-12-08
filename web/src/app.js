@@ -180,6 +180,7 @@ export function startApp(api, root) {
   async function ensurePinState() { if (S.hasPin === null) { try { S.hasPin = await api.hasPin(); } catch { S.hasPin = false; } } return S.hasPin; }
   async function openSettings() {
     await ensurePinState();
+    const keepDays = await api.retentionDays().catch(() => 90);
     const body = h('div', { class: 'settings' });
     const draw = () => body.replaceChildren(
       h('div', { class: 'set-sec' }, h('h4', {}, 'Giao diện'),
@@ -190,6 +191,8 @@ export function startApp(api, root) {
           S.hasPin ? h('button', { class: 'btn sm', id: 'pin-change', onclick: () => changePinFlow(draw) }, 'Đổi mã PIN') : h('button', { class: 'btn sm primary', id: 'pin-set', onclick: () => setPinFlow(draw) }, 'Đặt mã PIN'),
           S.hasPin ? h('button', { class: 'btn sm danger', id: 'pin-reset', onclick: () => resetPinFlow(draw) }, 'Quên mã PIN — cài lại') : null)),
       notifySection(draw),
+      h('div', { class: 'set-sec', id: 'retention-note' }, h('h4', {}, 'Lưu trữ tệp'),
+        h('p', { class: 'muted sm' }, `Ảnh, video, tệp và tin nhắn thoại trong trò chuyện được lưu ${keepDays} ngày, sau đó tự động xoá (tin nhắn chữ vẫn giữ). Cloud của tôi lưu vĩnh viễn.`)),
       h('p', { class: 'muted sm center' }, `PiChat · phiên bản ${__APP_VERSION__}`));
     draw();
     modal('Cài đặt', body, (close) => [h('button', { class: 'btn primary', onclick: close }, 'Xong')]);
@@ -671,8 +674,8 @@ export function startApp(api, root) {
   function renderSide() {
     const c = convById(S.active); if (!c) return setSide(false);
     const msgs = S.msgs.get(c.id) || [];
-    const imgs = msgs.filter((m) => m.type === 'image' && !m.recalled_at).slice(-9).reverse();
-    const files = msgs.filter((m) => m.type === 'file' && !m.recalled_at).slice(-5).reverse();
+    const imgs = msgs.filter((m) => m.type === 'image' && !m.recalled_at && !m.attachment_expired_at).slice(-9).reverse();
+    const files = msgs.filter((m) => m.type === 'file' && !m.recalled_at && !m.attachment_expired_at).slice(-5).reverse();
     const pins = S.pinned.get(c.id) || [];
     const sec = (t, ...k) => h('details', { class: 'side-sec', open: true }, h('summary', {}, t), ...k);
     const act = (icon, label, fn, id) => h('button', { class: 'side-act', id, onclick: fn }, h('span', { class: 'side-ic' }, ic(icon)), h('small', {}, label));
@@ -1168,6 +1171,7 @@ export function startApp(api, root) {
     if (m.type === 'reminder') return reminderCard(m);
     if (m.type === 'note') return noteCard(m);
     if (m.type === 'sticker') return h('img', { class: 'sticker-img', src: stickerUrl(m.meta?.sticker || 'pi/hi'), alt: stickerName(m.meta?.sticker), title: stickerName(m.meta?.sticker), width: 130, height: 130 });
+    if (m.attachment_expired_at && ['image', 'file', 'voice'].includes(m.type)) return expiredCard(m);
     if (m.type === 'image') {
       const a = m.attachment || {};
       const ratio = a.width && a.height ? Math.min(1.4, Math.max(0.5, a.height / a.width)) : 0.75;
@@ -1197,7 +1201,15 @@ export function startApp(api, root) {
     }
     return h('div', { class: 'text' }, m.body || '');
   }
-  async function download(a) { try { const u = await api.fileUrl(a.path); const l = h('a', { href: u, download: a.name, target: '_blank', rel: 'noopener' }); document.body.append(l); l.click(); l.remove(); } catch (e) { toast('Không tải được file'); } }
+  function expiredCard(m) {
+    const a = m.attachment || {};
+    const kind = m.type === 'image' ? 'image' : m.type === 'voice' ? 'voice' : /^video\//.test(a.mime || '') ? 'video' : 'file';
+    const label = { image: 'Ảnh', video: 'Video', file: 'File', voice: 'Tin nhắn thoại' }[kind];
+    return h('div', { class: 'expired-card', 'data-kind': kind, role: 'note' },
+      h('span', { class: 'expired-ic' }, ic(kind === 'image' ? 'image' : kind === 'video' ? 'video' : kind === 'voice' ? 'mic' : 'file')),
+      h('span', { class: 'expired-txt' }, h('b', {}, `${label} đã hết hạn`), h('span', { class: 'muted sm' }, kind === 'file' && a.name ? `${a.name} · đã quá thời gian lưu` : 'Đã quá thời gian lưu trữ')));
+  }
+  async function download(a) { if (!a?.path) return toast('File đã hết hạn'); try { const u = await api.fileUrl(a.path); const l = h('a', { href: u, download: a.name, target: '_blank', rel: 'noopener' }); document.body.append(l); l.click(); l.remove(); } catch (e) { toast('Không tải được file'); } }
   function voicePlayer(m) {
     const a = m.attachment || {};
     const audio = new Audio(); audio.preload = 'none';
@@ -1205,7 +1217,7 @@ export function startApp(api, root) {
     const btn = h('button', { class: 'vp-btn', 'aria-label': 'Phát' }, ic('play'));
     const time = h('span', { class: 'vp-time' }, fmtDur(a.duration || 0));
     btn.onclick = async () => {
-      if (!audio.src) audio.src = await api.fileUrl(a.path);
+      if (!a.path) return toast('Tin nhắn thoại đã hết hạn'); if (!audio.src) audio.src = await api.fileUrl(a.path);
       if (audio.paused) { document.querySelectorAll('audio.__playing').forEach((x) => x.pause()); audio.play(); } else audio.pause();
     };
     audio.onplay = () => btn.replaceChildren(ic('pause'));
@@ -1225,7 +1237,7 @@ export function startApp(api, root) {
       live && !['call_log', 'poll'].includes(m.type) ? ['forward', 'Chuyển tiếp', () => openForward(m)] : null,
       live && m.type === 'poll' && mine && !m.meta?.closed ? ['lock', 'Khoá bình chọn', () => api.closePoll(m.id).then(() => toast('Đã khoá bình chọn')).catch((er) => toast(viError(er)))] : null,
       live && ['text', 'note'].includes(m.type) ? ['copy', 'Sao chép', async () => toast((await copyText(m.body || '')) ? 'Đã sao chép' : 'Không sao chép được')] : null,
-      live && m.type === 'image' ? ['copy', 'Sao chép ảnh (tải về)', () => download(m.attachment)] : null,
+      live && m.type === 'image' && !m.attachment_expired_at ? ['copy', 'Sao chép ảnh (tải về)', () => download(m.attachment)] : null,
       live && !['call_log'].includes(m.type) ? ['pin', m.pinned_at ? 'Bỏ ghim tin nhắn' : 'Ghim tin nhắn', () => api.pinMessage(m.id, !m.pinned_at).then(() => { toast(m.pinned_at ? 'Đã bỏ ghim' : 'Đã ghim tin nhắn'); loadPinned(m.conversation_id); }).catch((er) => toast(viError(er)))] : null,
       live ? [starred ? 'starFill' : 'star', starred ? 'Bỏ đánh dấu tin nhắn' : 'Đánh dấu tin quan trọng', () => starMsg(m, !starred)] : null,
       '-',
@@ -1247,6 +1259,7 @@ export function startApp(api, root) {
     try { await api.hideMessage(m); toast('Đã xoá tin nhắn ở phía bạn'); } catch (e) { toast(viError(e)); }
   }
   function openForward(m) {
+    if (m.attachment_expired_at) return toast('File đã hết hạn, không thể chuyển tiếp');
     const picked = new Set();
     let q = '';
     const box = h('div', { class: 'picker fwd-picker' });
