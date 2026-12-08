@@ -555,3 +555,10 @@ button, a, .icon-btn { touch-action: manipulation; }
 .vid-acts .vid-fs { display: none; }
 .vid-wrap:has(.vid.playing) .vid-acts .vid-fs { display: grid; }
 .vid-acts svg { width: 14px; height: 14px; }
+
+/* v0.8.5: chi tiết tin nhắn */
+.msg-details { display: flex; flex-direction: column; gap: 6px; min-width: 260px; }
+.md-row { display: flex; justify-content: space-between; gap: 16px; align-items: baseline; }
+.md-k { color: var(--muted); font-size: 13px; }
+.md-v { font-variant-numeric: tabular-nums; text-align: right; }
+.md-tz { margin-top: 6px; }
