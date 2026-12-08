@@ -81,7 +81,7 @@ PICHAT_ENV=/đường/dẫn/env node qa/live-push.mjs   # thông báo đẩy th�
     Vàng (#fbc02d) = có tin chưa đọc khác (hội thoại đã tắt thông báo không tính, trừ @nhắc). Xanh (#43a047) = không có gì chưa đọc.
     Migration `010_status_dot.sql`: `list_conversations` thêm `urgent_unread`, `mention_unread`, `missed_calls`; kiểm tra meta tin gọi. Hiện ở: favicon tab (logo + chấm + số), tiêu đề "(3)",
     thanh trái Tin nhắn, danh sách trò chuyện, ảnh đại diện góc trên (chấm xanh khi yên). Cài đặt → Thông báo: chú thích 3 màu + công tắc bật/tắt (lưu trên thiết bị).
-    Thông báo đẩy: biểu tượng lớn có chấm đỏ/vàng, biểu tượng nhỏ đơn sắc Android, tiêu đề "🔴 Gấp:" và giữ trên màn hình khi gấp. Test: `tests/status.test.mjs`, `qa/live-dot.mjs`.
+    Thông báo đẩy: biểu tượng lớn có chấm đỏ/vàng, biểu tượng nhỏ đơn sắc Android, tiêu đề "Gấp:" và giữ trên màn hình khi gấp. Test: `tests/status.test.mjs`, `qa/live-dot.mjs`.
 - **Logo:** `python3 web/scripts/gen-icons.py <logo.png>` sinh favicon/apple-touch/PWA/maskable và cập nhật theme-color.
 
 ## Còn thiếu (cần chủ dự án)
