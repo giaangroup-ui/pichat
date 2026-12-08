@@ -456,3 +456,16 @@ test("status dot: đếm tin khẩn cấp / @nhắc (kể cả @All) / cuộc g�
   await rejects(db.query("insert into messages(conversation_id, sender_id, type, meta) values ($1,$2,'call_log',$3::jsonb)", [grp, A, JSON.stringify({ kind: 'fax', status: 'missed' })]), /invalid call log/);
   await rejects(as(db, null, "select * from list_conversations()"), /permission denied/i);
 });
+test("hiệu ứng tin nhắn (011): chỉ 'love'/'petals'/'fireworks' trên tin chữ do chính mình gửi; không sửa được sau khi gửi; người trong hội thoại thấy, người ngoài không", async () => {
+  const send = (u, type, effect, conv = grp) => as(db, u, "insert into messages(conversation_id, sender_id, type, body, effect) values ($1,$2,$3,'anh yêu em',$4) returning id, effect", [conv, u, type, effect]);
+  for (const e of ['love', 'petals', 'fireworks']) assert.equal((await send(A, 'text', e)).rows[0].effect, e);
+  assert.equal((await send(A, 'text', null)).rows[0].effect, null, 'không hiệu ứng vẫn gửi bình thường');
+  await rejects(send(A, 'text', 'confetti'), /violates|check/i);
+  await rejects(send(A, 'note', 'love'), DENY);
+  await rejects(as(db, B, "insert into messages(conversation_id, sender_id, type, body, effect) values ($1,$2,'text','x','love')", [grp, A]), DENY);
+  const id = (await send(A, 'text', 'love')).rows[0].id;
+  await rejects(as(db, A, "update messages set effect=null where id=$1", [id]), DENY);
+  assert.equal((await rows(A, "select effect from messages where id=$1", [id]))[0].effect, 'love', 'client không có quyền UPDATE → không đổi được');
+  assert.equal((await rows(B, "select effect from messages where id=$1", [id]))[0].effect, 'love', 'thành viên khác thấy hiệu ứng');
+  assert.equal((await rows(D, "select effect from messages where id=$1", [id])).length, 0, 'người ngoài không thấy tin');
+});

@@ -317,7 +317,7 @@ export async function createDemoBackend() {
       const x = { id: rid(), conversation_id: conv, sender_id: uid, type: m.type, body: m.body, attachment, meta: { ...(m.meta || {}), forwarded: true, mentions: undefined }, reply_to: null, created_at: now(), recalled_at: null };
       put('messages', x); const cv = s.conversations.find((c) => c.id === conv); cv.last_message_at = x.created_at; put('conversations', cv); change('messages', 'INSERT', x); return x;
     },
-    async sendMessage(conv, { type = 'text', body = null, file = null, meta = null, reply_to = null, extra = {} }) {
+    async sendMessage(conv, { type = 'text', body = null, file = null, meta = null, reply_to = null, extra = {}, effect = null }) {
       let attachment = null;
       if (file) {
         if (file.size > 3e6) fail('Demo: tệp tối đa 3 MB.');
@@ -326,7 +326,7 @@ export async function createDemoBackend() {
         attachment = { path, name: file.name || path.split('/').pop(), size: file.size, mime: file.type, ...extra };
       }
       const s = load(); if (!isMember(s, conv)) fail('Không phải thành viên');
-      const m = { id: rid(), conversation_id: conv, sender_id: uid, type, body, attachment, meta, reply_to, created_at: now(), recalled_at: null };
+      const m = { id: rid(), conversation_id: conv, sender_id: uid, type, body, attachment, meta, reply_to, effect: type === 'text' && ['love', 'petals', 'fireworks'].includes(effect) ? effect : null, created_at: now(), recalled_at: null };
       put('messages', m); const cv = s.conversations.find((c) => c.id === conv); cv.last_message_at = m.created_at; put('conversations', cv);
       change('messages', 'INSERT', m); return m;
     },

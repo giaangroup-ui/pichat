@@ -8,6 +8,7 @@ import { stickerPanel } from './zalo/panel.js';
 import { stickerUrl, STICKER_PACKS } from './zalo/stickers.js';
 import { pinDialog } from './zalo/pin.js';
 import { fold } from './zalo/emoji.js';
+import { EFFECTS, fxEnabled, setFxEnabled, wasPlayed, markPlayed, looksLoving } from './effects.js';
 import { getTheme, setTheme } from './theme.js';
 import { pushState, enablePush, disablePush, refreshPush, setBadge, isIOS, isStandalone } from './push.js';
 import { statusOf as dotStatusOf, convLevel, dotEnabled, setDotEnabled, DOT_LABELS } from './status.js';
@@ -56,7 +57,14 @@ export function startApp(api, root) {
     if (S.active) { renderThreadHead(); if (S.side) renderSide(); }
   }
   const sortConvs = () => S.convs.sort((a, b) => (b.pinned_at || '').localeCompare(a.pinned_at || '') || (b.last_message_at || '').localeCompare(a.last_message_at || ''));
-  const reloadConvs = () => { clearTimeout(convTimer); convTimer = setTimeout(loadConvs, 120); };
+  const reloadConvs = () => { clearTimeout(convTimer); convTimer = setTimeout(() => { convLast = Date.now(); loadConvs().catch(() => {}); }, 120); };
+  // sự kiện realtime (mỗi tin nhắn kéo theo cập nhật hội thoại/đã đọc): tối đa 1 lần tải lại mỗi 2,5 giây thay vì mỗi tin
+  let convLast = 0, soonTimer;
+  const reloadConvsSoon = () => { if (soonTimer) return; soonTimer = setTimeout(() => { soonTimer = 0; convLast = Date.now(); loadConvs().catch(() => {}); }, Math.max(150, 2500 - (Date.now() - convLast))); };
+  // vẽ lại danh sách/huy hiệu/tiêu đề tab gộp theo khung hình (tab ẩn thì chạy ngay để tiêu đề và huy hiệu vẫn cập nhật)
+  let chromeRaf = 0;
+  const runChrome = () => { chromeRaf = 0; renderList(); renderBadges(); const u = totalUnread(); document.title = u ? `(${u}) PiChat` : 'PiChat'; };
+  const queueChrome = () => { if (chromeRaf) return; if (document.hidden) runChrome(); else chromeRaf = requestAnimationFrame(runChrome); };
   async function loadContacts() { S.contacts = await api.listContacts(); cacheProfiles(S.contacts.map((c) => c.profile)); renderBadges(); if (S.tab === 'contacts') renderList(); }
   async function setPrefs(c, patch, msg) {
     Object.assign(c, patch); sortConvs(); renderList(); renderBadges(); if (S.active === c.id) { renderThreadHead(); if (S.side) renderSide(); }
@@ -156,6 +164,11 @@ export function startApp(api, root) {
     else toast('Đóng thẻ trình duyệt để thoát — PiChat vẫn giữ đăng nhập cho lần sau.');
   }
   // ───── Thông báo (cài đặt đồng bộ máy chủ + thiết bị) ─────
+  function fxSection() {
+    return h('div', { class: 'set-sec', id: 'fx-sec' }, h('h4', {}, 'Hiệu ứng'),
+      h('label', { class: 'switch-row' }, h('span', { class: 'sw-txt' }, h('b', {}, 'Hiện hiệu ứng tin nhắn'), h('span', { class: 'muted sm' }, 'Màn hình ngả hồng, nụ hôn, hoa… khi nhận tin mà người gửi chọn kèm hiệu ứng (mỗi tin chỉ chạy một lần, chạm để bỏ qua). Máy bật "Giảm chuyển động" thì chỉ đổi màu nhẹ.')),
+        h('input', { type: 'checkbox', class: 'switch', id: 'fx-toggle', checked: fxEnabled(), onchange: (e) => setFxEnabled(e.target.checked) })));
+  }
   function notifySection(redraw) {
     const sec = h('div', { class: 'set-sec', id: 'notify-sec' }, h('h4', {}, 'Thông báo'));
     const dev = h('div', { class: 'notify-dev' }, h('span', { class: 'muted sm' }, 'Đang kiểm tra thiết bị…'));
@@ -246,6 +259,7 @@ export function startApp(api, root) {
           S.hasPin ? h('button', { class: 'btn sm', id: 'pin-change', onclick: () => changePinFlow(draw) }, 'Đổi mã PIN') : h('button', { class: 'btn sm primary', id: 'pin-set', onclick: () => setPinFlow(draw) }, 'Đặt mã PIN'),
           S.hasPin ? h('button', { class: 'btn sm danger', id: 'pin-reset', onclick: () => resetPinFlow(draw) }, 'Quên mã PIN — cài lại') : null)),
       notifySection(draw),
+      fxSection(),
       desktopSection(),
       h('div', { class: 'set-sec', id: 'retention-note' }, h('h4', {}, 'Lưu trữ tệp'),
         h('p', { class: 'muted sm' }, `Ảnh, video, tệp và tin nhắn thoại trong trò chuyện được lưu ${keepDays} ngày, sau đó tự động xoá (tin nhắn chữ vẫn giữ). Cloud của tôi lưu vĩnh viễn.`)),
@@ -685,11 +699,21 @@ export function startApp(api, root) {
     S.active = id; document.body.classList.add('in-thread');
     renderThread();
     if (S.msgs.has(id)) { try { renderMessages(true); renderPinned(); } catch { /* bỏ qua */ } }
-    const [msgs, reads, pinned, starred] = await Promise.all([api.listMessages(id), api.reads(id), api.pinnedMessages(id).catch(() => []), api.starredIds(id).catch(() => [])]);
+    const unreadAtOpen = c.unread || 0;
+    // tải song song; vẽ danh sách tin ngay khi có tin (không chờ đã-đọc/ghim/cảm xúc) rồi bổ sung
+    const restP = Promise.all([api.reads(id), api.pinnedMessages(id).catch(() => []), api.starredIds(id).catch(() => [])]);
+    const msgs = await api.listMessages(id);
     if (S.active !== id) return;
-    S.msgs.set(id, msgs); S.reads.set(id, reads); S.pinned.set(id, pinned); S.starred.set(id, new Set(starred));
+    S.msgs.set(id, msgs); if (!S.reads.has(id)) S.reads.set(id, []); if (!S.pinned.has(id)) S.pinned.set(id, []); if (!S.starred.has(id)) S.starred.set(id, new Set());
+    renderMessages(true);
+    const [reads, pinned, starred] = await restP;
+    if (S.active !== id) return;
+    S.reads.set(id, reads); S.pinned.set(id, pinned); S.starred.set(id, new Set(starred));
     await Promise.all([loadReactions(id), loadPolls(id)]);
+    if (S.active !== id) return;
     renderMessages(true); renderPinned();
+    // tin có hiệu ứng chưa xem (trong số tin chưa đọc lúc mở) → phát 1 lần (tin mới nhất), các tin còn lại coi như đã xem
+    if (unreadAtOpen) { const cand = msgs.slice(-unreadAtOpen).filter((x) => x.effect && x.sender_id !== S.me.id && !wasPlayed(x.id)); cand.slice(0, -1).forEach((x) => markPlayed(x.id)); if (cand.length) { if (document.visibilityState === 'visible') playFx(cand.at(-1)); else fxPending.set(cand.at(-1).id, cand.at(-1)); } }
     markSeen();
     c.unread = 0; clearDotCounts(c); if (c.marked_unread) setPrefs(c, { marked_unread: false });
     renderList(); renderBadges(); if (S.side) renderSide();
@@ -768,7 +792,15 @@ export function startApp(api, root) {
     T.prioBar = h('div', { class: 'prio-bar', hidden: true });
     T.mention = h('div', { class: 'mention-pop', hidden: true, role: 'listbox' });
     T.input = h('textarea', { class: 'composer-input', rows: 1, placeholder: c?.is_self ? 'Lưu tin nhắn, file, ảnh… vào Cloud của tôi' : `Nhập @, tin nhắn tới ${convTitle(c)}`, 'aria-label': 'Nhập tin nhắn', enterkeyhint: 'send' });
-    T.send = h('button', { class: 'icon-btn send-btn', 'aria-label': 'Gửi', title: 'Gửi (Enter)', onclick: sendText }, ic('send'));
+    T.send = h('button', { class: 'icon-btn send-btn', 'aria-label': 'Gửi', title: 'Gửi (Enter) · giữ để chọn hiệu ứng', onclick: () => { if (Date.now() - (T.send.__lp || 0) < 900) return; sendText(); } }, ic('send'));
+    longPress(T.send, () => fxMenu(T.send));
+    T.fx = null; T.fxDismiss = false;
+    T.fxBar = h('div', { class: 'fx-bar', id: 'fx-bar', hidden: true });
+    T.fxSuggest = h('div', { class: 'fx-suggest', id: 'fx-suggest', hidden: true }, h('span', {}, 'Gửi kèm hiệu ứng yêu thương? 💗'),
+      h('button', { class: 'btn sm', id: 'fx-suggest-yes', type: 'button', onclick: () => setFx('love') }, 'Gửi kèm'),
+      h('button', { class: 'x', id: 'fx-suggest-no', type: 'button', 'aria-label': 'Không', onclick: () => { T.fxDismiss = true; updateFxSuggest(); } }, '✕'));
+    T.fxBtn = iconBtn('heart', 'Hiệu ứng tin nhắn (hôn, hoa, pháo hoa…)', (e) => fxMenu(e.currentTarget), 'fx-btn');
+    T.fxBtn.id = 'fx-btn';
     T.like = h('button', { class: 'icon-btn like-send', 'aria-label': 'Gửi nhanh biểu tượng thích', title: 'Gửi 👍', onclick: () => sendQuick('👍') }, h('span', { class: 'like-emoji' }, '👍'));
     T.mic = h('button', { class: 'icon-btn mic-btn', 'aria-label': 'Ghi âm', title: 'Ghi âm tin nhắn thoại', onclick: startRecord }, ic('mic'));
     T.img = h('input', { type: 'file', accept: 'image/*', multiple: true, hidden: true, id: 'pick-image', onchange: (e) => sendFiles(e.target.files, 'image') });
@@ -782,6 +814,7 @@ export function startApp(api, root) {
       iconBtn('clip', 'Đính kèm File', () => T.file.click(), 'tool-file'),
       !c?.is_self ? iconBtn('card', 'Gửi danh thiếp', sendContactCard, 'tool-card') : null,
       canShot ? h('span', { class: 'tool-split' }, iconBtn('crop', 'Chụp màn hình', () => screenshot(false), 'tool-shot'), iconBtn('down', 'Tuỳ chọn chụp màn hình', (e) => popMenu(e.currentTarget, [['crop', 'Chụp màn hình', () => screenshot(false)], ['eyeOff', 'Chụp và ẩn cửa sổ PiChat (gợi ý chọn cửa sổ khác)', () => screenshot(true)]]), 'tool-caret')) : null,
+      T.fxBtn,
       iconBtn('format', 'Định dạng tin nhắn', toggleFormat, 'tool-format'),
       iconBtn('zap', 'Tin nhắn nhanh', quickMenu, 'tool-quick'),
       iconBtn('more', 'Thêm', moreMenu, 'tool-more'));
@@ -794,8 +827,8 @@ export function startApp(api, root) {
       iconBtn('image', 'Gửi ảnh', () => T.img.click(), 'mobile-only'),
       T.mic, T.like, T.send);
     T.rec = h('div', { class: 'rec-bar', hidden: true });
-    T.composer = h('footer', { class: 'composer' }, T.panel, T.mention, T.tools, T.replyBar, T.prioBar, T.fmtHint, T.row, T.rec, T.img, T.file);
-    T.input.addEventListener('input', () => { autosize(); updateSendBtn(); sendTyping(); updateMention(); });
+    T.composer = h('footer', { class: 'composer' }, T.panel, T.mention, T.tools, T.replyBar, T.prioBar, T.fxBar, T.fxSuggest, T.fmtHint, T.row, T.rec, T.img, T.file);
+    T.input.addEventListener('input', () => { autosize(); updateSendBtn(); sendTyping(); updateMention(); updateFxSuggest(); });
     T.input.addEventListener('keydown', (e) => {
       if (!T.mention.hidden && ['ArrowDown', 'ArrowUp', 'Enter', 'Tab', 'Escape'].includes(e.key)) { e.preventDefault(); return mentionKey(e.key); }
       if (e.key === 'Enter' && !e.shiftKey && !e.isComposing && innerWidth >= 700) { e.preventDefault(); sendText(); }
@@ -854,6 +887,15 @@ export function startApp(api, root) {
     setTimeout(() => input.focus(), 30);
   }
   function autosize() { T.input.style.height = 'auto'; T.input.style.height = Math.min(T.input.scrollHeight, 140) + 'px'; }
+  function fxMenu(anchor) {
+    popMenu(anchor, [[null, 'Không có hiệu ứng', () => setFx(null), '', !T.fx], ...Object.entries(EFFECTS).map(([k, v]) => [null, v.label, () => setFx(k), '', T.fx === k])], { header: h('div', { class: 'menu-head muted sm' }, 'Hiệu ứng khi người nhận đọc tin') });
+  }
+  function setFx(k) {
+    T.fx = k && EFFECTS[k] ? k : null; T.fxBar.hidden = !T.fx; T.fxBtn?.classList.toggle('on', !!T.fx);
+    if (T.fx) T.fxBar.replaceChildren(h('span', { class: 'fx-chip' }, EFFECTS[T.fx].icon + ' ' + EFFECTS[T.fx].name), h('span', { class: 'muted sm' }, 'Tin tiếp theo sẽ kèm hiệu ứng'), iconBtn('x', 'Bỏ hiệu ứng', () => setFx(null)));
+    updateFxSuggest();
+  }
+  function updateFxSuggest() { if (T.fxSuggest) T.fxSuggest.hidden = !!T.fx || T.fxDismiss || !looksLoving(T.input?.value); }
   function updateSendBtn() { const has = !!T.input.value.trim(); T.send.hidden = !has; T.like.hidden = has; T.mic.hidden = has; }
   function insertText(t) { const i = T.input; const s = i.selectionStart ?? i.value.length; i.value = i.value.slice(0, s) + t + i.value.slice(i.selectionEnd ?? s); if (!isTouch()) i.focus(); i.setSelectionRange(s + t.length, s + t.length); updateSendBtn(); autosize(); }
   let lastTyping = 0;
@@ -1065,8 +1107,9 @@ export function startApp(api, root) {
     const text = T.input.value.trim(); if (!text || !S.active) return;
     const conv = S.active, reply_to = S.reply?.id || null;
     const meta = {}; const ms = collectMentions(text); if (ms.length) meta.mentions = ms; if (T.prio) meta.priority = T.prio;
+    const effect = T.fx; setFx(null); T.fxDismiss = false;
     T.input.value = ''; autosize(); updateSendBtn(); setReply(null); T.panel.hidden = true; T.mention.hidden = true; T.mentions = new Map(); if (T.prio) setPrio(T.prio);
-    try { onMessage(await api.sendMessage(conv, { type: 'text', body: text, reply_to, meta: Object.keys(meta).length ? meta : null })); } catch (e) { toast('Gửi thất bại: ' + e.message); T.input.value = text; updateSendBtn(); }
+    try { onMessage(await api.sendMessage(conv, { type: 'text', body: text, reply_to, meta: Object.keys(meta).length ? meta : null, effect })); } catch (e) { toast('Gửi thất bại: ' + e.message); T.input.value = text; if (effect) setFx(effect); updateSendBtn(); }
   }
   async function sendQuick(t) { try { onMessage(await api.sendMessage(S.active, { type: 'text', body: t, reply_to: S.reply?.id || null })); setReply(null); } catch (e) { toast('Gửi thất bại: ' + e.message); } }
   async function sendSticker(id) { try { onMessage(await api.sendMessage(S.active, { type: 'sticker', meta: { sticker: id }, reply_to: S.reply?.id || null })); setReply(null); } catch (e) { toast('Gửi sticker thất bại: ' + e.message); } }
@@ -1164,26 +1207,26 @@ export function startApp(api, root) {
     const starred = S.starred.get(c.id) || new Set();
     const lastMine = [...msgs].reverse().find((m) => m.sender_id === S.me.id && !['system', 'call_log'].includes(m.type));
     const hits = new Set(S.csearch?.hits || []);
-    const out = [];
-    let prevDay = null;
-    msgs.forEach((m, i) => {
+    const X = { byId, starred, lastMine, hits };
+    const buildAt = (i, out) => {
+      const m = msgs[i];
       const d = dayKey(m.created_at);
-      if (d !== prevDay) { out.push(h('div', { class: 'day-sep' }, h('span', {}, dayLabel(m.created_at)))); prevDay = d; }
+      if (i === 0 || d !== dayKey(msgs[i - 1].created_at)) out.push(h('div', { class: 'day-sep' }, h('span', {}, dayLabel(m.created_at))));
       if (m.type === 'system') { const target = m.meta?.pin; out.push(h('div', { class: 'sys-msg' }, h('span', { class: target ? 'clickable' : '', onclick: target ? () => jumpTo(target) : null }, target ? ic('pin') : null, `${nameOf(m.sender_id)} ${m.body}`))); return; }
       const mine = m.sender_id === S.me.id;
       const prev = msgs[i - 1], next = msgs[i + 1];
       const sameAsPrev = prev && prev.sender_id === m.sender_id && prev.type !== 'system' && dayKey(prev.created_at) === d && new Date(m.created_at) - new Date(prev.created_at) < 300000;
       const sameAsNext = next && next.sender_id === m.sender_id && next.type !== 'system' && dayKey(next.created_at) === d && new Date(next.created_at) - new Date(m.created_at) < 300000;
       const isSticker = m.type === 'sticker' && !m.recalled_at;
-      const row = h('div', { class: `msg ${mine ? 'mine' : 'theirs'}${sameAsPrev ? ' cont' : ''}${hits.has(m.id) ? ' hit' : ''}${mentionedMe(m) && !mine ? ' mentioned' : ''}`, 'data-id': m.id, 'data-type': m.type });
+      const row = h('div', { class: `msg ${mine ? 'mine' : 'theirs'}${sameAsPrev ? ' cont' : ''}${X.hits.has(m.id) ? ' hit' : ''}${mentionedMe(m) && !mine ? ' mentioned' : ''}`, 'data-id': m.id, 'data-type': m.type });
       if (!mine) row.append(sameAsNext ? h('div', { class: 'ava-space' }) : avatar(S.profiles.get(m.sender_id) || { id: m.sender_id, display_name: '?' }, 36));
       const bubble = h('div', { class: 'bubble' + (m.recalled_at ? ' recalled' : '') + (m.type === 'image' && !m.recalled_at ? ' media' : '') + (isSticker ? ' sticker' : '') + (m.type === 'call_log' ? ' call-card' : '') + (m.pinned_at ? ' pinned' : '') });
       if (!mine && c.type === 'group' && !sameAsPrev) bubble.append(h('div', { class: 'sender' }, nameOf(m.sender_id)));
       if (m.meta?.priority && !m.recalled_at) bubble.append(h('div', { class: 'prio-tag ' + m.meta.priority }, ic('alert'), m.meta.priority === 'urgent' ? 'KHẨN CẤP' : 'QUAN TRỌNG'));
       if (m.meta?.forwarded && !m.recalled_at) bubble.append(h('div', { class: 'fwd-tag' }, ic('forward'), 'Đã chuyển tiếp'));
-      if (m.reply_to && !m.recalled_at) { const r = byId.get(m.reply_to); bubble.append(h('div', { class: 'quote', onclick: () => jumpTo(m.reply_to) }, h('b', {}, r ? nameOf(r.sender_id) : 'Tin nhắn'), h('span', {}, r ? snippet(r) : 'Tin nhắn cũ'))); }
+      if (m.reply_to && !m.recalled_at) { const r = X.byId.get(m.reply_to); bubble.append(h('div', { class: 'quote', onclick: () => jumpTo(m.reply_to) }, h('b', {}, r ? nameOf(r.sender_id) : 'Tin nhắn'), h('span', {}, r ? snippet(r) : 'Tin nhắn cũ'))); }
       bubble.append(content(m, mine));
-      bubble.append(h('div', { class: 'meta' }, starred.has(m.id) ? h('span', { class: 'star', title: 'Đã đánh dấu' }, ic('starFill')) : null, m.pinned_at ? h('span', { class: 'pin-flag', title: 'Đã ghim' }, ic('pin')) : null, hhmm(m.created_at)));
+      bubble.append(h('div', { class: 'meta' }, X.starred.has(m.id) ? h('span', { class: 'star', title: 'Đã đánh dấu' }, ic('starFill')) : null, m.pinned_at ? h('span', { class: 'pin-flag', title: 'Đã ghim' }, ic('pin')) : null, m.effect && EFFECTS[m.effect] && !m.recalled_at ? h('button', { class: 'fx-badge', type: 'button', 'aria-label': 'Phát lại hiệu ứng ' + EFFECTS[m.effect].name, title: 'Phát lại hiệu ứng ' + EFFECTS[m.effect].name, onclick: (e) => { e.stopPropagation(); playFx(m, true); } }, EFFECTS[m.effect].icon) : null, hhmm(m.created_at)));
       const wrap = h('div', { class: 'bwrap' }, bubble);
       const chips = !m.recalled_at ? reactChips(m, c) : null;
       if (chips) { wrap.append(chips); row.classList.add('has-react'); }
@@ -1199,11 +1242,35 @@ export function startApp(api, root) {
         h('button', { class: 'mt-btn msg-act', 'aria-label': 'Tuỳ chọn tin nhắn', title: 'Thêm', onclick: (e) => msgMenu(e, m) }, ic('more'))));
       longPress(row, (e) => msgMenu(e.touches ? { currentTarget: bubble } : e, m));
       out.push(row);
-      if (lastMine && m.id === lastMine.id) out.push(h('div', { class: 'msg-status', 'data-status': statusOf(m, c) }, statusOf(m, c)));
-    });
+      if (X.lastMine && m.id === X.lastMine.id) out.push(h('div', { class: 'msg-status', 'data-status': statusOf(m, c) }, statusOf(m, c)));
+    };
+    const out = []; for (let i = 0; i < msgs.length; i++) buildAt(i, out);
+    T.build = buildAt; T.X = X; T.rendConv = c.id; T.rendN = msgs.length;
     if (!msgs.length) out.push(h('div', { class: 'empty-thread' }, convAvatar(c, 80), h('b', {}, convTitle(c)), h('p', { class: 'muted' }, c.is_self ? 'Lưu và đồng bộ dữ liệu giữa các thiết bị — gửi file, ảnh, ghi chú cho chính bạn.' : 'Hãy gửi lời chào 👋')));
     T.list.replaceChildren(...out);
     if (keep) { scrollBottom(); requestAnimationFrame(scrollBottom); }
+  }
+  // chèn tăng dần 1 tin mới ở cuối (không dựng lại cả danh sách): chỉ dựng lại hàng liền trước (ảnh đại diện/gộp nhóm có thể đổi)
+  function appendMessage(m, c, forceBottom) {
+    const msgs = S.msgs.get(c.id) || [], X = T.X;
+    if (!T.list || !X || !T.build || T.rendConv !== c.id || !T.rendN || T.rendN !== msgs.length - 1 || msgs.at(-1) !== m || S.csearch?.hits?.length || !T.list.isConnected) return false;
+    const stick = forceBottom || nearBottom();
+    X.byId.set(m.id, m);
+    const i = msgs.length - 1;
+    if (i > 0) { const prev = T.list.querySelector(`.msg[data-id="${msgs[i - 1].id}"]`); if (prev) { const tmp = []; T.build(i - 1, tmp); const nr = tmp.find((n) => n.classList?.contains('msg')); if (nr) prev.replaceWith(nr); } }
+    if (m.sender_id === S.me.id && !['system', 'call_log'].includes(m.type)) { X.lastMine = m; T.list.querySelector('.msg-status')?.remove(); }
+    T.list.querySelectorAll('.uploading').forEach((x) => x.remove());
+    const out = []; T.build(i, out); T.list.append(...out); T.rendN = msgs.length;
+    if (stick) { scrollBottom(); requestAnimationFrame(scrollBottom); }
+    return true;
+  }
+  // hiệu ứng tin nhắn: mỗi tin chỉ phát 1 lần trên mỗi thiết bị (nhớ id trong localStorage); chạm vào 💗 để phát lại
+  const fxPending = new Map();
+  function playFx(m, force = false) {
+    const kind = m?.effect; if (!kind || !EFFECTS[kind] || m.recalled_at) return;
+    if (!force) { if (wasPlayed(m.id)) return; markPlayed(m.id); if (!fxEnabled()) return; }
+    if (S.active !== m.conversation_id || !T.list?.isConnected) return;
+    import('./fx-play.js').then((x) => x.playEffect(kind, threadEl)).catch(() => {});
   }
   function jumpTo(id) {
     const el = T.list?.querySelector(`[data-id="${id}"]`);
@@ -1333,7 +1400,31 @@ export function startApp(api, root) {
         close(); if (n) toast(`Đã chuyển tiếp tới ${n} trò chuyện`);
       } }, 'Chia sẻ')]);
   }
-  function lightbox(src) { const lb = h('div', { class: 'lightbox', onclick: () => lb.remove() }, h('img', { src, alt: '' }), h('button', { class: 'icon-btn lb-x', 'aria-label': 'Đóng' }, ic('x'))); document.body.append(lb); }
+  // trình xem ảnh: chụm 2 ngón / lăn chuột để phóng to, kéo khi đã phóng, chạm đúp phóng/thu, chạm một lần (khi chưa phóng) hoặc nút X để đóng
+  function lightbox(src) {
+    const img = h('img', { src, alt: '', draggable: 'false' });
+    const x = h('button', { class: 'icon-btn lb-x', 'aria-label': 'Đóng', onclick: (e) => { e.stopPropagation(); lb.remove(); } }, ic('x'));
+    const lb = h('div', { class: 'lightbox' }, img, x);
+    let sc = 1, tx = 0, ty = 0, d0 = 0, sc0 = 1, tap = 0, moved = false; const pts = new Map();
+    const apply = () => { if (sc <= 1.02) { sc = 1; tx = ty = 0; } img.style.transform = `translate3d(${tx}px, ${ty}px, 0) scale(${sc})`; lb.classList.toggle('zoomed', sc > 1); };
+    const dist = () => { const [a, b] = [...pts.values()]; return Math.hypot(a[0] - b[0], a[1] - b[1]); };
+    lb.addEventListener('pointerdown', (e) => { if (e.target === x || x.contains(e.target)) return; lb.setPointerCapture?.(e.pointerId); pts.set(e.pointerId, [e.clientX, e.clientY]); if (pts.size === 1) moved = false; if (pts.size === 2) { d0 = dist(); sc0 = sc; moved = true; } });
+    lb.addEventListener('pointermove', (e) => {
+      const p = pts.get(e.pointerId); if (!p) return;
+      if (pts.size === 2) { pts.set(e.pointerId, [e.clientX, e.clientY]); sc = Math.min(6, Math.max(1, sc0 * dist() / (d0 || 1))); apply(); }
+      else if (sc > 1) { tx += e.clientX - p[0]; ty += e.clientY - p[1]; pts.set(e.pointerId, [e.clientX, e.clientY]); moved = true; apply(); }
+      else if (Math.hypot(e.clientX - p[0], e.clientY - p[1]) > 8) moved = true;
+    });
+    const up = (e) => {
+      if (!pts.delete(e.pointerId) || pts.size || moved) return;
+      const now = Date.now();
+      if (now - tap < 320) { tap = 0; sc = sc > 1 ? 1 : 2.5; apply(); return; }
+      tap = now; setTimeout(() => { if (tap === now && sc <= 1) lb.remove(); }, 330);
+    };
+    lb.addEventListener('pointerup', up); lb.addEventListener('pointercancel', (e) => pts.delete(e.pointerId));
+    lb.addEventListener('wheel', (e) => { e.preventDefault(); sc = Math.min(6, Math.max(1, sc * (e.deltaY < 0 ? 1.15 : 0.87))); apply(); }, { passive: false });
+    document.body.append(lb);
+  }
 
   // ───────────────────────── realtime ─────────────────────────
   function onMessage(m) {
@@ -1356,7 +1447,8 @@ export function startApp(api, root) {
     const ding = () => { if (S.notif.sound) playSound(hot ? 'urgent' : 'normal'); };
     const toDesktop = () => sendNewMessage({ urgent: hot, conv: c.id, title: S.notif.preview ? (hot ? 'Gấp: ' : '') + convTitle(c) : 'PiChat', body: S.notif.preview ? `${nameOf(m.sender_id)}: ${snippet(m) || preview(c)}` : 'Bạn có tin nhắn mới' });
     if (S.active === m.conversation_id) {
-      renderMessages(m.sender_id === S.me.id);
+      if (fresh) { if (!appendMessage(m, c, m.sender_id === S.me.id)) renderMessages(m.sender_id === S.me.id); } else if (T.rendN !== (S.msgs.get(c.id) || []).length) renderMessages(m.sender_id === S.me.id);
+      if (fresh && m.effect) { if (m.sender_id === S.me.id || document.visibilityState === 'visible') playFx(m); else fxPending.set(m.id, m); }
       if (incoming && fresh) { clearTyping(m.conversation_id, m.sender_id); if (document.visibilityState === 'visible') markSeen(); else { api.mark(m.conversation_id, false).catch(() => {}); if (loud) { ding(); toDesktop(); } } }
     } else if (incoming && fresh) {
       c.unread = (c.unread || 0) + 1;
@@ -1372,9 +1464,7 @@ export function startApp(api, root) {
         if (!isDesktop() && document.hidden && !S.pushOn && 'Notification' in window && Notification.permission === 'granted') { try { const hot = tagged || m.meta?.priority === 'urgent'; const t0 = S.notif.preview ? convTitle(c) : 'PiChat'; new Notification(hot ? '🔴 Gấp: ' + t0 : t0, { body: S.notif.preview ? `${nameOf(m.sender_id)}: ${snippet(m)}` : 'Bạn có tin nhắn mới', tag: 'c-' + c.id, silent: !S.notif.sound, icon: `icons/icon-192-${hot ? 'red' : 'yellow'}.png`, badge: 'icons/badge-mono.png', requireInteraction: hot }); } catch {} }
       }
     }
-    renderList(); renderBadges();
-    const unread = totalUnread();
-    document.title = unread ? `(${unread}) PiChat` : 'PiChat';
+    queueChrome();
   }
   function onMessageUpdate(m) {
     const list = S.msgs.get(m.conversation_id);
@@ -1414,8 +1504,8 @@ export function startApp(api, root) {
   unsub.push(api.on('message', onMessage), api.on('message:update', onMessageUpdate), api.on('reads', onReads), api.on('typing', onTyping), api.on('reaction', onReaction), api.on('pollvote', onPollVote),
     api.on('call', (row) => { calls.onCallRow(row); }),
     api.on('contacts', () => loadContacts()),
-    api.on('conversations', reloadConvs),
-    api.on('profiles', (p) => { cacheProfiles([p]); reloadConvs(); }),
+    api.on('conversations', reloadConvsSoon),
+    api.on('profiles', (p) => { cacheProfiles([p]); reloadConvsSoon(); }),
     api.on('presence', (set) => { S.online = set; if (!S.filter) renderList(); if (S.active) renderThreadHead(); }));
 
   const onSwMsg = (e) => {
@@ -1428,7 +1518,9 @@ export function startApp(api, root) {
     if (m) showConv(m[1]); else if (S.active || document.body.classList.contains('in-thread')) closeConv();
   }
   addEventListener('hashchange', route);
-  const onVis = () => { if (document.visibilityState === 'visible') { markSeen(); reloadConvs(); } };
+  // bàn phím ảo mở/đóng làm đổi chiều cao: nếu đang xem cuối cuộc trò chuyện thì giữ nguyên ở cuối
+  addEventListener('pichat:viewport', (e) => { if (!T.list?.isConnected) return; const { h: nh, prev } = e.detail || {}; const gap = T.list.scrollHeight - T.list.scrollTop - T.list.clientHeight; if (gap <= Math.max(0, (prev || 0) - (nh || 0)) + 120) { scrollBottom(); requestAnimationFrame(scrollBottom); } });
+  const onVis = () => { if (document.visibilityState === 'visible') { markSeen(); reloadConvs(); if (fxPending.size) { const l = [...fxPending.values()]; fxPending.clear(); l.slice(0, -1).forEach((x) => markPlayed(x.id)); playFx(l.at(-1)); } } };
   document.addEventListener('visibilitychange', onVis);
   const onDocClick = (e) => { if (T.panel && !T.panel.hidden && !e.target.closest('.sticker-panel, .tool-sticker, .emoji-btn, .panel-btn')) T.panel.hidden = true; };
   document.addEventListener('pointerdown', onDocClick);

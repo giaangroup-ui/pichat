@@ -17,7 +17,7 @@ export function colorFor(id = '') { let n = 0; for (const ch of id) n = (n * 31 
 export function initials(name = '?') { const w = name.trim().split(/\s+/); return ((w.length > 1 ? w.at(-2)[0] : '') + (w.at(-1)?.[0] || '?')).toUpperCase(); }
 export function avatar(p, size = 44, online = false) {
   const el = h('div', { class: 'avatar' + (online ? ' online' : ''), style: `--s:${size}px;background:${p?.avatar_url ? 'transparent' : colorFor(p?.id)}` });
-  if (p?.avatar_url) el.append(h('img', { src: p.avatar_url, alt: '' }));
+  if (p?.avatar_url) el.append(h('img', { src: p.avatar_url, alt: '', loading: 'lazy', decoding: 'async' }));
   else el.append(h('span', {}, initials(p?.display_name || p?.title || '?')));
   return el;
 }

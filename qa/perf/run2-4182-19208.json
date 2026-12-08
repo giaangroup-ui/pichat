@@ -1,0 +1,70 @@
+{
+  "site": "http://localhost:4182/",
+  "at": "2026-12-08T09:51:23.997Z",
+  "profiles": {
+    "may-tinh": {
+      "loadToListMs": 1597,
+      "listVisibleMs": 1594,
+      "transferKB": 14,
+      "jsKB": 0,
+      "cssKB": 0,
+      "requests": 6,
+      "longTasksInitial": 0,
+      "openChatMs": 390,
+      "openChat": {
+        "longTasks": 0,
+        "longTaskMsTotal": 0,
+        "domNodes": 1921,
+        "msgsInDom": 60
+      },
+      "scroll": {
+        "frames": 178,
+        "avgFps": 60,
+        "p95FrameMs": 16.8,
+        "worstFrameMs": 16.8,
+        "framesOver33ms": 0,
+        "longTasks": 0
+      },
+      "realtime30": {
+        "longTasks": 0,
+        "longTaskMsTotal": 0,
+        "listConversationsCalls": 4,
+        "scriptMs": 171,
+        "layoutMs": 187,
+        "styleMs": 58
+      }
+    },
+    "dien-thoai (CPU chậm 4x)": {
+      "loadToListMs": 2522,
+      "listVisibleMs": 2520,
+      "transferKB": 14,
+      "jsKB": 0,
+      "cssKB": 0,
+      "requests": 6,
+      "longTasksInitial": 0,
+      "openChatMs": 865,
+      "openChat": {
+        "longTasks": 1,
+        "longTaskMsTotal": 67,
+        "domNodes": 1900,
+        "msgsInDom": 60
+      },
+      "scroll": {
+        "frames": 178,
+        "avgFps": 59.7,
+        "p95FrameMs": 16.8,
+        "worstFrameMs": 33.3,
+        "framesOver33ms": 0,
+        "longTasks": 0
+      },
+      "realtime30": {
+        "longTasks": 2,
+        "longTaskMsTotal": 100,
+        "listConversationsCalls": 3,
+        "scriptMs": 791,
+        "layoutMs": 783,
+        "styleMs": 256
+      }
+    }
+  }
+}

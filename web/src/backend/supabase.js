@@ -136,14 +136,14 @@ export async function createSupabaseBackend() {
       if (before) q = q.lt('created_at', before);
       return ok(await q).reverse();
     },
-    async sendMessage(conv, { type = 'text', body = null, file = null, meta = null, reply_to = null, extra = {} }) {
+    async sendMessage(conv, { type = 'text', body = null, file = null, meta = null, reply_to = null, extra = {}, effect = null }) {
       let attachment = null;
       if (file) {
         const path = `conv/${conv}/${user.id}/${Date.now()}-${rid().slice(0, 8)}.${extOf(file.name, file.type)}`;
         ok(await sb.storage.from('chat').upload(path, file, { contentType: file.type || 'application/octet-stream' }));
         attachment = { path, name: file.name || path.split('/').pop(), size: file.size, mime: file.type, ...extra };
       }
-      return ok(await sb.from('messages').insert({ conversation_id: conv, sender_id: user.id, type, body, attachment, meta, reply_to }).select().single());
+      return ok(await sb.from('messages').insert({ conversation_id: conv, sender_id: user.id, type, body, attachment, meta, reply_to, ...(effect ? { effect } : {}) }).select().single());
     },
     async recall(id) { ok(await sb.rpc('recall_message', { msg: id })); },
     // ── kiểu Zalo (006) ──

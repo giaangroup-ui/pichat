@@ -92,6 +92,13 @@ PICHAT_ENV=/đường/dẫn/env node qa/live-push.mjs   # thông báo đẩy th�
     `web/scripts/gen-sounds.py`, không bản quyền), "Tắt", tệp .mp3/.wav của bạn (≤1,5 MB, lưu trên máy), âm lượng, Nghe thử (`web/src/sounds.js`).
     Nút **Tải PiChat cho Windows** ở màn đăng nhập và Cài đặt. Test: `cd desktop && npm test` (logic nháy), `npm run smoke` (Electron thật dưới xvfb với bản demo),
     `qa/live-sounds-bridge.mjs` (trang thật). Tài nguyên khay: `python3 desktop/scripts/gen-assets.py`.
+  - v0.8.0: **Hiệu ứng yêu thương + mượt hơn + khung chat vừa khít điện thoại.** Migration `011_effects.sql`: `messages.effect` (null | `love` | `petals` | `fireworks`, check constraint; chỉ tin chữ, chỉ lúc gửi — client không có quyền UPDATE; policy insert cập nhật). Người gửi chọn ở nút ♡ cạnh ô soạn
+    (hoặc giữ nút Gửi): Không / Yêu thương 💗 (nền hồng, nụ hôn 💋, hoa 🌹🌸, tim) / Hoa rơi 🌸 / Pháo hoa 🎆; gõ câu yêu thương ("anh yêu em", "nhớ em", "I love you", 😘…) thì hiện chip gợi ý, người gửi tự quyết (không tự gửi).
+    Người nhận: nền hồng mờ dần ~5 s + hạt bay (chỉ transform/opacity, tối đa 26 hạt, 16 trên máy yếu/điện thoại), chạm bất kỳ đâu hoặc Esc để bỏ qua, mỗi tin 1 lần trên mỗi thiết bị (`localStorage pichat-fx-played`), chạm 💗 trên tin để phát lại;
+    tôn trọng "Giảm chuyển động" (chỉ đổi màu nhẹ) và công tắc Cài đặt → "Hiện hiệu ứng tin nhắn". Mã: `web/src/effects.js` (nhỏ), `web/src/fx-play.js` (tải khi cần).
+    Hiệu năng: tin realtime chèn tăng dần thay vì dựng lại cả danh sách; danh sách/huy hiệu/tiêu đề gộp theo khung hình; tải lại danh sách hội thoại tối đa 1 lần/2,5 s thay vì mỗi tin; mở chat vẽ ngay khi có tin (không chờ đã-đọc/ghim/cảm xúc); biểu tượng SVG parse 1 lần rồi nhân bản. Đo: `qa/perf.mjs` (số liệu trong `qa/perf/`).
+    Điện thoại: `viewport.js` bám `visualViewport` (biến `--app-h`/`--app-top`) nên bàn phím không đẩy/trượt bố cục; chặn phóng to/kéo cả trang (ảnh trong trình xem vẫn chụm/chạm đúp/lăn chuột để zoom), chữ nhập ≥16px chống iOS tự zoom, tôn trọng safe-area (cả hai bên khi xoay ngang), `overflow-x` ẩn, chữ dài tự xuống dòng.
+    Test: `tests` (RLS), `qa/e2e.mjs`, `qa/live-effects.mjs` (hiệu ứng + 8 kiểu điện thoại + bàn phím giả lập + trình xem ảnh), `qa/live-phones.mjs`, `qa/perf.mjs`.
 - **Logo:** `python3 web/scripts/gen-icons.py <logo.png>` sinh favicon/apple-touch/PWA/maskable và cập nhật theme-color.
 
 ## Còn thiếu (cần chủ dự án)

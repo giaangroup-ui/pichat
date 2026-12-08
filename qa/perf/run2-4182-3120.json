@@ -1,0 +1,6 @@
+{
+  "site": "http://localhost:4182/",
+  "at": "2026-12-08T09:52:28.852Z",
+  "profiles": {},
+  "error": "canceling statement due to statement timeout"
+}

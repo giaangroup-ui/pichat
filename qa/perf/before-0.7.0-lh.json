@@ -1,0 +1,41 @@
+{
+  "site": "https://giaangroup-ui.github.io/pichat/",
+  "at": "2026-12-08T09:30:19.073Z",
+  "profiles": {},
+  "lighthouse": {
+    "mobile": {
+      "score": 96,
+      "FCPms": 19,
+      "LCPms": 1848,
+      "TBTms": 143,
+      "CLS": 0,
+      "SpeedIndexMs": 3870,
+      "TTIms": 1848,
+      "totalKB": 104,
+      "bootupMs": 267,
+      "mainThreadMs": 1216,
+      "domSize": 1884
+    },
+    "mobile_runs": [
+      96,
+      98
+    ],
+    "desktop": {
+      "score": 100,
+      "FCPms": 27,
+      "LCPms": 486,
+      "TBTms": 0,
+      "CLS": 0.001,
+      "SpeedIndexMs": 586,
+      "TTIms": 486,
+      "totalKB": 104,
+      "bootupMs": 25,
+      "mainThreadMs": 204,
+      "domSize": 1893
+    },
+    "desktop_runs": [
+      100,
+      100
+    ]
+  }
+}

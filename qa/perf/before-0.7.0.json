@@ -1,0 +1,76 @@
+{
+  "site": "https://giaangroup-ui.github.io/pichat/",
+  "at": "2026-12-08T09:20:28.920Z",
+  "profiles": {
+    "may-tinh": {
+      "loadToListMs": 3097,
+      "transferKB": 14,
+      "jsKB": 0,
+      "cssKB": 0,
+      "requests": 6,
+      "longTasksInitial": 0,
+      "openChatMs": 1463,
+      "openChat": {
+        "longTasks": 1,
+        "longTaskMsTotal": 69,
+        "domNodes": 1912,
+        "msgsInDom": 60
+      },
+      "scroll": {
+        "frames": 178,
+        "avgFps": 60,
+        "p95FrameMs": 16.8,
+        "worstFrameMs": 16.8,
+        "framesOver33ms": 0,
+        "longTasks": 0
+      },
+      "realtime30": {
+        "longTasks": 0,
+        "longTaskMsTotal": 0,
+        "listConversationsCalls": 27,
+        "scriptMs": 434,
+        "layoutMs": 337,
+        "styleMs": 117
+      }
+    },
+    "dien-thoai (CPU chậm 4x)": {
+      "loadToListMs": 3289,
+      "transferKB": 14,
+      "jsKB": 0,
+      "cssKB": 0,
+      "requests": 6,
+      "longTasksInitial": 0,
+      "openChatMs": 1900,
+      "openChat": {
+        "longTasks": 2,
+        "longTaskMsTotal": 179,
+        "domNodes": 1890,
+        "msgsInDom": 60
+      },
+      "scroll": {
+        "frames": 178,
+        "avgFps": 60,
+        "p95FrameMs": 16.7,
+        "worstFrameMs": 16.8,
+        "framesOver33ms": 0,
+        "longTasks": 0
+      },
+      "realtime30": {
+        "longTasks": 13,
+        "longTaskMsTotal": 749,
+        "listConversationsCalls": 25,
+        "scriptMs": 2025,
+        "layoutMs": 1296,
+        "styleMs": 442
+      }
+    }
+  },
+  "lighthouse": {
+    "mobile": {
+      "error": "spawnSync npx ETIMEDOUT"
+    },
+    "desktop": {
+      "error": "spawnSync npx ETIMEDOUT"
+    }
+  }
+}

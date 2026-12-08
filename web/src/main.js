@@ -6,7 +6,9 @@ import { passwordField } from './pwfield.js';
 import { ic, I } from './icons.js';
 import { initPwa } from './pwa.js';
 import { applyTheme } from './theme.js';
+import { initViewport } from './viewport.js';
 applyTheme();
+initViewport((h, prev) => window.dispatchEvent(new CustomEvent('pichat:viewport', { detail: { h, prev } })));
 import { captureInvite, pendingInvite } from './invite.js';
 import { showDownload, DOWNLOAD_URL } from './desktop.js';
 
