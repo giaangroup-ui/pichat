@@ -102,7 +102,8 @@ try {
     const big = crypto.randomBytes(14 * 1024 * 1024); fs.writeFileSync('/tmp/video-thu.mp4', big);
     const before = await admin.from('messages').select('id', { count: 'exact', head: true }).eq('conversation_id', dm).eq('type', 'file');
     const input = await A.$('#pick-file'); await input.uploadFile('/tmp/video-thu.mp4');
-    await A.waitForFunction(() => [...document.querySelectorAll('.msg.mine')].some((x) => x.textContent.includes('video-thu.mp4') && !x.classList.contains('pending') && !x.dataset.id.startsWith('local-')), { timeout: 120000 });
+    // v0.8.3: tệp .mp4 hiện thành bong bóng video (không ghi tên tệp) → nhận diện theo data-type=file đã gửi xong
+    await A.waitForFunction(() => [...document.querySelectorAll('.msg.mine[data-type=file]')].some((x) => !x.classList.contains('pending') && !x.dataset.id.startsWith('local-')), { timeout: 120000 }).catch(async (e) => { console.log('   DEBUG', JSON.stringify(await A.evaluate(() => [...document.querySelectorAll('.msg.mine')].map((x) => x.dataset.type + ':' + x.className + ':' + x.textContent.slice(0, 40)).slice(-4))), JSON.stringify(await A.evaluate(() => [...document.querySelectorAll('.toast')].map((x) => x.textContent)))); throw e; });
     const m = (await admin.from('messages').select('attachment').eq('conversation_id', dm).eq('type', 'file').single()).data.attachment;
     assert(m.size === big.length && m.name === 'video-thu.mp4', 'sai kích thước/tên');
     const got = Buffer.from(await (await admin.storage.from('chat').download(m.path)).data.arrayBuffer()); assert(sha(got) === sha(big), 'SHA-256 tệp lớn không khớp'); fs.unlinkSync('/tmp/video-thu.mp4');
