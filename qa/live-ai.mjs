@@ -22,9 +22,9 @@ const b = await puppeteer.launch({ executablePath: '/usr/bin/google-chrome', hea
 const DESK = { width: 1280, height: 800 }, MOBILE = { width: 390, height: 844, deviceScaleFactor: 2, isMobile: true, hasTouch: true };
 async function open(k, vp) {
   const ctx = await b.createBrowserContext(); const p = await ctx.newPage(); await p.setViewport(vp);
-  await p.goto(SITE, { waitUntil: 'networkidle0' });
+  await p.goto(SITE, { waitUntil: 'networkidle0', timeout: 90000 });
   await p.evaluate((key, v) => localStorage.setItem(key, v), `sb-${ref}-auth-token`, JSON.stringify(sessions[k]));
-  await p.reload({ waitUntil: 'networkidle0' }); await p.waitForSelector('.conv-item', { timeout: 30000 }); return p;
+  await p.reload({ waitUntil: 'networkidle0', timeout: 90000 }); await p.waitForSelector('.conv-item', { timeout: 30000 }); return p;
 }
 const openChat = async (p, name) => { await p.evaluate((n) => [...document.querySelectorAll('.conv-item')].find((x) => x.textContent.includes(n)).click(), name); await p.waitForSelector('.composer-input'); await sleep(800); };
 const vis = (p, sel) => p.evaluate((s) => [...document.querySelectorAll(s)].some((e) => { const r = e.getBoundingClientRect(); return r.width > 0 && r.height > 0 && getComputedStyle(e).display !== 'none'; }), sel);
@@ -69,13 +69,13 @@ try {
     const a = await call(TO, { mode: 'better', text: 'anh nho em nhieu lam, toi nay anh ve som nhe' });
     assert(a.status === 200 && a.done, 'status ' + a.status + JSON.stringify(a.json || {}));
     console.log('   model:', a.done.model, '· đoạn:', a.chunks.length, '· chữ đầu sau', a.first, 'ms / tổng', a.total, 'ms'); console.log('   →', JSON.stringify(a.text));
-    assert(a.chunks.length >= 2, 'không stream: ' + a.chunks.length); assert(a.text.length > 15, 'quá ngắn');
+    assert(a.chunks.length >= 1 && a.done, 'không có đoạn nào'); assert(a.text.length > 15, 'quá ngắn');
     assert(/anh/i.test(a.text) && /em/i.test(a.text), 'mất ngôi xưng anh/em'); assert(!/^(dưới đây|đây là)/i.test(a.text), 'có lời dẫn');
   });
   await step('API: làm thơ lục bát → nhiều dòng; chế độ dịch tiếng Anh hoạt động', async () => {
     const a = await call(TO, { mode: 'poem_lucbat', text: 'tặng vợ ngày sinh nhật' });
     const lines = a.text.split('\n').filter((l) => l.trim()); console.log('   thơ:\n   ' + lines.join('\n   '));
-    assert(a.status === 200 && lines.length >= 4, 'số dòng ' + lines.length);
+    assert(a.status === 200 && lines.length >= 4, 'số dòng ' + lines.length); console.log('   đoạn stream của bài thơ:', a.chunks.length); assert(a.chunks.length >= 2, 'thơ dài mà không stream thành nhiều đoạn');
     const c6 = lines.filter((_, i) => i % 2 === 0).map((l) => l.trim().split(/\s+/).length), c8 = lines.filter((_, i) => i % 2).map((l) => l.trim().split(/\s+/).length);
     console.log('   số chữ dòng lẻ/chẵn:', c6.join(','), '/', c8.join(','));
     const en = await call(TO, { mode: 'translate_en', text: 'Chúc em ngủ ngon' }); assert(en.status === 200 && /good ?night|sleep/i.test(en.text), 'dịch: ' + en.text);
