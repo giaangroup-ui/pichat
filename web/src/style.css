@@ -527,3 +527,23 @@ button, a, .icon-btn { touch-action: manipulation; }
 .msg.pending { pointer-events: none; } .msg.pending .bubble { opacity: .72; }
 .img-up { position: relative; } .img-up .up-bar { position: absolute; left: 6px; right: 6px; bottom: 6px; height: 4px; border-radius: 3px; background: rgba(255,255,255,.55); overflow: hidden; }
 .img-up .up-bar i { display: block; height: 100%; width: 0; background: var(--brand, #0444fc); transition: width .15s linear; }
+
+/* ── v0.8.3 video trong khung chat ── */
+.vid { position: relative; width: min(280px, 62vw); max-width: 100%; border-radius: 8px; overflow: hidden; background: #10141c; cursor: pointer; }
+.vid-poster, .vid-el { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; display: block; }
+.vid-el { object-fit: contain; background: #000; }
+.vid.playing { cursor: default; }
+.vid.no-poster { background: linear-gradient(135deg, #1b2230, #2a3550); }
+.vid-play { position: absolute; left: 50%; top: 50%; transform: translate(-50%, -50%); width: 52px; height: 52px; border-radius: 50%; border: 0; background: rgba(0,0,0,.55); color: #fff; display: grid; place-items: center; padding: 0 0 0 3px; cursor: pointer; }
+.vid-play svg { width: 26px; height: 26px; }
+.vid-info { position: absolute; left: 6px; bottom: 6px; font-size: 11px; line-height: 1.3; color: #fff; background: rgba(0,0,0,.55); padding: 2px 6px; border-radius: 8px; pointer-events: none; }
+.vid-dl, .vid-fs { position: absolute; top: 6px; width: 30px; height: 30px; border-radius: 50%; border: 0; background: rgba(0,0,0,.5); color: #fff; display: grid; place-items: center; cursor: pointer; font-size: 15px; padding: 0; }
+.vid-dl { right: 6px; } .vid-fs { right: 42px; display: none; }
+.vid.playing .vid-fs { display: grid; }
+.vid.playing .vid-dl { top: auto; bottom: 44px; }
+.vid-dl svg { width: 16px; height: 16px; }
+.vid .up-bar { position: absolute; left: 6px; right: 6px; bottom: 6px; height: 4px; border-radius: 3px; background: rgba(255,255,255,.55); overflow: hidden; z-index: 2; }
+.vid .up-bar i { display: block; height: 100%; width: 0; background: var(--brand, #0444fc); transition: width .15s linear; }
+.vid.pending .vid-info { bottom: 14px; }
+.vid-fallback { position: absolute; inset: 0; display: flex; flex-direction: column; gap: 10px; align-items: center; justify-content: center; padding: 12px; text-align: center; color: #fff; font-size: 13px; background: #1b2230; }
+.vid-fallback[hidden] { display: none; }

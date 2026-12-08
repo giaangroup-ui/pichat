@@ -191,8 +191,9 @@ export async function createSupabaseBackend() {
         const path = `conv/${conv}/${user.id}/${Date.now()}-${rid().slice(0, 8)}.${extOf(file.name, file.type)}`;
         const ctype = file.type || 'application/octet-stream';
         let hasThumb = false;
-        const up = thumb ? upload(path + '.t.webp', thumb, thumb.type || 'image/webp').then(() => { hasThumb = true; }).catch(() => {}) : Promise.resolve();
+        const up = thumb ? Promise.resolve(thumb).then(async (t) => { if (t) { await upload(path + '.t.webp', t, t.type || 'image/webp'); hasThumb = true; } }).catch(() => {}) : Promise.resolve();
         await upload(path, file, ctype, onProgress); await up;
+        extra = (await Promise.resolve(extra).catch(() => ({}))) || {};
         attachment = { path, name: file.name || path.split('/').pop(), size: file.size, mime: file.type, ...extra, ...(hasThumb ? { thumb: true } : {}) };
       }
       return ok(await sb.from('messages').insert({ conversation_id: conv, sender_id: user.id, type, body, attachment, meta, reply_to, ...(effect ? { effect } : {}) }).select().single());

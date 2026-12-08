@@ -14,6 +14,7 @@ import { statusOf as dotStatusOf, convLevel, dotEnabled, setDotEnabled, DOT_LABE
 import { setFavicon } from './favicon.js';
 import { SOUNDS, SLOTS, getSoundPrefs, setSoundPrefs, setCustomSound, customName, playSound, stopSound, setMuteUntil, isMuted as soundMuted } from './sounds.js';
 import { setIncomingRing } from './sound.js';
+import { makeVideoPoster, isVideoAttachment } from './video.js';
 import { isDesktop, sendStatus, sendNewMessage, initDesktop, showDownload, DOWNLOAD_URL } from './desktop.js';
 
 const REACTS = ['❤️', '👍', '😆', '😮', '😭', '😡'];
@@ -812,7 +813,7 @@ export function startApp(api, root, user) {
     T.fxBtn.id = 'fx-btn';
     T.like = h('button', { class: 'icon-btn like-send', 'aria-label': 'Gửi nhanh biểu tượng thích', title: 'Gửi 👍', onclick: () => sendQuick('👍') }, h('span', { class: 'like-emoji' }, '👍'));
     T.mic = h('button', { class: 'icon-btn mic-btn', 'aria-label': 'Ghi âm', title: 'Ghi âm tin nhắn thoại', onclick: startRecord }, ic('mic'));
-    T.img = h('input', { type: 'file', accept: 'image/*', multiple: true, hidden: true, id: 'pick-image', onchange: (e) => sendFiles(e.target.files, 'image') });
+    T.img = h('input', { type: 'file', accept: 'image/*,video/*', multiple: true, hidden: true, id: 'pick-image', onchange: (e) => sendFiles(e.target.files, 'image') });
     T.file = h('input', { type: 'file', hidden: true, id: 'pick-file', multiple: true, onchange: (e) => sendFiles(e.target.files, 'file') });
     T.panel = stickerPanel({ onSticker: (id) => { T.panel.hidden = true; sendSticker(id); }, onEmoji: (e) => insertText(e), onClose: () => (T.panel.hidden = true) });
     const togglePanel = (tab) => { if (!T.panel.hidden) { T.panel.hidden = true; return; } T.panel.open(tab); };
@@ -1176,17 +1177,24 @@ export function startApp(api, root, user) {
     const jobs = [];
     for (const f of files) {
       if (f.size > MAX_UPLOAD) { toast(`${f.name}: tối đa ${MAX_UPLOAD / 1048576} MB (giới hạn gói Supabase Free)`); continue; }
+      const isVid = !f.type.startsWith('image/') && isVideoAttachment({ mime: f.type, name: f.name });
       const type = kind === 'image' && f.type.startsWith('image/') ? 'image' : 'file';
       // hiện ngay bản xem trước cục bộ (có thanh tiến độ), rồi tải NGUYÊN BẢN lên ngầm — không nén, không đổi chất lượng
-      const local = makeLocal(conv, { type, reply_to, attachment: { name: f.name, size: f.size, mime: f.type, ...(type === 'image' ? { local: URL.createObjectURL(f) } : {}) }, _progress: 0 });
-      onMessage(local); jobs.push({ f, type, local });
+      const local = makeLocal(conv, { type, reply_to, attachment: { name: f.name, size: f.size, mime: f.type, ...(type === 'image' ? { local: URL.createObjectURL(f) } : {}), ...(isVid ? { video: true, localVid: URL.createObjectURL(f) } : {}) }, _progress: 0 });
+      onMessage(local); jobs.push({ f, type, local, isVid });
     }
     if (jobs.length) scrollBottom();
-    for (const { f, type, local } of jobs) {
+    for (const { f, type, local, isVid } of jobs) {
       const bar = () => T.list?.querySelector(`.msg[data-id="${local.id}"] .up-bar i`);
       try {
         let thumb = null, extra = {};
         if (type === 'image') { const r = await (await import('./img.js')).makeThumb(f); if (r) { thumb = r.blob; extra = { width: r.width, height: r.height }; Object.assign(local.attachment, extra); } }
+        else if (isVid) {
+          // ảnh bìa tạo song song với việc tải lên (không làm chậm tải lên); kích thước/thời lượng ghi vào attachment khi xong, trước khi chèn tin
+          const pp = makeVideoPoster(f).catch(() => null);
+          thumb = pp.then((r) => r?.blob || null);
+          extra = pp.then((r) => (r ? { width: r.width, height: r.height, ...(r.duration ? { duration: Math.round(r.duration * 10) / 10 } : {}) } : {}));
+        }
         const real = await api.sendMessage(conv, { type, file: f, thumb, extra, reply_to, onProgress: (p) => { local._progress = p; const b = bar(); if (b) b.style.width = Math.round(p * 100) + '%'; } });
         settleLocal(local, real);
       } catch (e) { failLocal(local); toast('Gửi tệp thất bại: ' + e.message); }
@@ -1284,7 +1292,7 @@ export function startApp(api, root, user) {
       const isSticker = m.type === 'sticker' && !m.recalled_at;
       const row = h('div', { class: `msg ${mine ? 'mine' : 'theirs'}${sameAsPrev ? ' cont' : ''}${X.hits.has(m.id) ? ' hit' : ''}${mentionedMe(m) && !mine ? ' mentioned' : ''}${m._pending ? ' pending' : ''}`, 'data-id': m.id, 'data-type': m.type });
       if (!mine) row.append(sameAsNext ? h('div', { class: 'ava-space' }) : avatar(S.profiles.get(m.sender_id) || { id: m.sender_id, display_name: '?' }, 36));
-      const bubble = h('div', { class: 'bubble' + (m.recalled_at ? ' recalled' : '') + (m.type === 'image' && !m.recalled_at ? ' media' : '') + (isSticker ? ' sticker' : '') + (m.type === 'call_log' ? ' call-card' : '') + (m.pinned_at ? ' pinned' : '') });
+      const bubble = h('div', { class: 'bubble' + (m.recalled_at ? ' recalled' : '') + ((m.type === 'image' || isVidMsg(m)) && !m.recalled_at ? ' media' : '') + (isSticker ? ' sticker' : '') + (m.type === 'call_log' ? ' call-card' : '') + (m.pinned_at ? ' pinned' : '') });
       if (!mine && c.type === 'group' && !sameAsPrev) bubble.append(h('div', { class: 'sender' }, nameOf(m.sender_id)));
       if (m.meta?.priority && !m.recalled_at) bubble.append(h('div', { class: 'prio-tag ' + m.meta.priority }, ic('alert'), m.meta.priority === 'urgent' ? 'KHẨN CẤP' : 'QUAN TRỌNG'));
       if (m.meta?.forwarded && !m.recalled_at) bubble.append(h('div', { class: 'fwd-tag' }, ic('forward'), 'Đã chuyển tiếp'));
@@ -1311,7 +1319,10 @@ export function startApp(api, root, user) {
     const out = []; for (let i = 0; i < msgs.length; i++) buildAt(i, out);
     T.build = buildAt; T.X = X; T.rendConv = c.id; T.rendN = msgs.length;
     if (!msgs.length) out.push(h('div', { class: 'empty-thread' }, convAvatar(c, 80), h('b', {}, convTitle(c)), h('p', { class: 'muted' }, c.is_self ? 'Lưu và đồng bộ dữ liệu giữa các thiết bị — gửi file, ảnh, ghi chú cho chính bạn.' : 'Hãy gửi lời chào 👋')));
+    // video đang phát: giữ nguyên bong bóng cũ (không dựng lại) để không bị ngắt khi danh sách vẽ lại
+    const keepVids = new Map(); T.list.querySelectorAll('.msg .vid.playing').forEach((b) => { const id = b.closest('.msg')?.dataset.id; if (id) keepVids.set(id, b); });
     T.list.replaceChildren(...out);
+    keepVids.forEach((b, id) => { const nb = T.list.querySelector(`.msg[data-id="${id}"] .vid`); if (nb && nb !== b) nb.replaceWith(b); });
     if (keep) { scrollBottom(); requestAnimationFrame(scrollBottom); }
   }
   // chèn tăng dần 1 tin mới ở cuối (không dựng lại cả danh sách): chỉ dựng lại hàng liền trước (ảnh đại diện/gộp nhóm có thể đổi)
@@ -1321,7 +1332,7 @@ export function startApp(api, root, user) {
     const stick = forceBottom || nearBottom();
     X.byId.set(m.id, m);
     const i = msgs.length - 1;
-    if (i > 0) { const prev = T.list.querySelector(`.msg[data-id="${msgs[i - 1].id}"]`); if (prev) { const tmp = []; T.build(i - 1, tmp); const nr = tmp.find((n) => n.classList?.contains('msg')); if (nr) prev.replaceWith(nr); } }
+    if (i > 0) { const prev = T.list.querySelector(`.msg[data-id="${msgs[i - 1].id}"]`); if (prev && !prev.querySelector('.vid.playing')) { const tmp = []; T.build(i - 1, tmp); const nr = tmp.find((n) => n.classList?.contains('msg')); if (nr) prev.replaceWith(nr); } }
     if (m.sender_id === S.me.id && !['system', 'call_log'].includes(m.type)) { X.lastMine = m; T.list.querySelector('.msg-status')?.remove(); }
     T.list.querySelectorAll('.uploading').forEach((x) => x.remove());
     const out = []; T.build(i, out); T.list.append(...out); T.rendN = msgs.length;
@@ -1370,6 +1381,7 @@ export function startApp(api, root, user) {
       if (m._pending) return h('div', { class: 'img-up' }, img, h('div', { class: 'up-bar' }, h('i', { style: `width:${Math.round((m._progress || 0) * 100)}%` })));
       return img;
     }
+    if (m.type === 'file' && isVidMsg(m)) return videoBubble(m);
     if (m.type === 'file') {
       const a = m.attachment || {};
       const ext = (a.name?.split('.').pop() || 'file').slice(0, 4).toUpperCase();
@@ -1390,6 +1402,64 @@ export function startApp(api, root, user) {
         c?.type === 'direct' ? h('button', { class: 'btn sm call-back', onclick: () => calls.start(c.id, others(c)[0], k ? 'video' : 'voice') }, 'Gọi lại') : null);
     }
     return h('div', { class: 'text' }, m.body || '');
+  }
+  // ── video trong khung chat (kiểu Zalo): ảnh bìa + ▶, chạm để phát ngay trong bong bóng ──
+  const isVidMsg = (m) => m.type === 'file' && !m.recalled_at && !m.attachment_expired_at && isVideoAttachment(m.attachment);
+  let curVid = null; // chỉ 1 video phát cùng lúc
+  // tạm dừng video khi cuộn khuất khỏi khung danh sách tin (theo dõi trực tiếp vị trí, không phụ thuộc IntersectionObserver)
+  let vidScrollRaf = 0;
+  const pauseOffscreen = () => {
+    vidScrollRaf = 0; const root = T.list; if (!root) return; const rr = root.getBoundingClientRect();
+    root.querySelectorAll('video.vid-el').forEach((v) => { if (v.paused) return; const r = v.getBoundingClientRect(); const vis = Math.min(r.bottom, rr.bottom) - Math.max(r.top, rr.top); if (vis < Math.min(r.height, rr.height) * 0.25) v.pause(); });
+  };
+  const onVidScroll = () => { if (!vidScrollRaf) vidScrollRaf = requestAnimationFrame(pauseOffscreen); };
+  const vidIO = { observe(v) { const root = v.closest('.msg-list'); if (root && !root.__vidScroll) { root.__vidScroll = true; root.addEventListener('scroll', onVidScroll, { passive: true }); } } };
+  function goFullscreen(v) {
+    try {
+      if (v.requestFullscreen) v.requestFullscreen().catch(() => v.webkitEnterFullscreen?.());
+      else if (v.webkitEnterFullscreen) v.webkitEnterFullscreen();
+      else if (v.webkitRequestFullscreen) v.webkitRequestFullscreen();
+    } catch { toast('Không mở được toàn màn hình'); }
+  }
+  function videoBubble(m) {
+    const a = m.attachment || {};
+    const ratio = a.width && a.height ? Math.min(1.8, Math.max(0.5, a.height / a.width)) : 0.62;
+    const box = h('div', { class: 'vid' + (m._pending ? ' pending' : ''), style: `aspect-ratio:${1 / ratio}` });
+    const poster = h('img', { class: 'vid-poster', alt: a.name || 'Video', loading: m._pending ? 'eager' : 'lazy', decoding: 'async' });
+    const play = h('button', { class: 'vid-play', type: 'button', 'aria-label': 'Phát video' }, ic('play'));
+    const info = h('span', { class: 'vid-info' }, a.duration ? fmtDur(a.duration) + ' · ' : '', fmtSize(a.size));
+    const dl = a.path ? h('button', { class: 'vid-dl', type: 'button', 'aria-label': 'Tải về', title: 'Tải video gốc về', onclick: (e) => { e.stopPropagation(); download(a); } }, ic('download')) : null;
+    const fs = h('button', { class: 'vid-fs', type: 'button', 'aria-label': 'Toàn màn hình', title: 'Toàn màn hình' }, '⛶');
+    box.append(poster, play, info, dl, fs);
+    if (m._pending) box.append(h('div', { class: 'up-bar' }, h('i', { style: `width:${Math.round((m._progress || 0) * 100)}%` })));
+    // ảnh bìa: đã lưu (thumb) → ảnh bìa nhẹ; đang gửi → khung hình của tệp cục bộ; tin cũ không có ảnh bìa → khung hình metadata; không giải mã được → nền tối + ▶
+    if (a.thumb && a.path) api.fileUrl(a.path + THUMB_SUFFIX).then((u) => (poster.src = u)).catch(() => {});
+    else if (m._pending || a.path) {
+      const pv = h('video', { class: 'vid-poster vid-meta', muted: true, playsinline: true, preload: 'metadata' });
+      pv.setAttribute('playsinline', ''); pv.setAttribute('muted', '');
+      const setSrc = (u) => { pv.src = u + (u.includes('#') ? '' : '#t=0.8'); };
+      if (a.localVid) setSrc(a.localVid); else api.fileUrl(a.path).then(setSrc).catch(() => {});
+      pv.onerror = () => { pv.remove(); box.classList.add('no-poster'); };
+      poster.replaceWith(pv);
+    } else box.classList.add('no-poster');
+    if (m._pending) return box;
+    const start = () => {
+      if (!a.path) return;
+      box.classList.add('playing');
+      const v = h('video', { class: 'vid-el', controls: true, playsinline: true, preload: 'metadata' });
+      v.setAttribute('playsinline', ''); v.setAttribute('webkit-playsinline', '');
+      const fb = h('div', { class: 'vid-fallback', hidden: true }, h('span', {}, 'Trình duyệt không phát được định dạng video này.'), h('button', { class: 'btn sm primary', type: 'button', onclick: () => download(a) }, ic('download'), ' Tải video về'));
+      box.replaceChildren(v, fb, dl, fs);
+      fs.onclick = (e) => { e.stopPropagation(); goFullscreen(v); };
+      v.addEventListener('play', () => { document.querySelectorAll('video.vid-el').forEach((o) => { if (o !== v && !o.paused) o.pause(); }); curVid = v; });
+      v.addEventListener('ended', () => { if (curVid === v) curVid = null; });
+      v.onerror = () => { v.hidden = true; fb.hidden = false; box.classList.add('failed'); };
+      vidIO?.observe(v);
+      api.fileUrl(a.path).then((u) => { v.src = u; v.play().catch(() => {}); }).catch(() => { v.hidden = true; fb.hidden = false; });
+    };
+    play.onclick = (e) => { e.stopPropagation(); start(); };
+    box.addEventListener('click', (e) => { if (!box.classList.contains('playing') && !e.target.closest('.vid-dl, .vid-fs')) start(); });
+    return box;
   }
   function expiredCard(m) {
     const a = m.attachment || {};

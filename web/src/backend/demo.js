@@ -317,7 +317,7 @@ export async function createDemoBackend() {
       const x = { id: rid(), conversation_id: conv, sender_id: uid, type: m.type, body: m.body, attachment, meta: { ...(m.meta || {}), forwarded: true, mentions: undefined }, reply_to: null, created_at: now(), recalled_at: null };
       put('messages', x); const cv = s.conversations.find((c) => c.id === conv); cv.last_message_at = x.created_at; put('conversations', cv); change('messages', 'INSERT', x); return x;
     },
-    async sendMessage(conv, { type = 'text', body = null, file = null, meta = null, reply_to = null, extra = {}, effect = null }) {
+    async sendMessage(conv, { type = 'text', body = null, file = null, thumb = null, meta = null, reply_to = null, extra = {}, effect = null }) {
       let attachment = null;
       if (file) {
         if (file.size > 3e6) fail('Demo: tệp tối đa 3 MB.');
