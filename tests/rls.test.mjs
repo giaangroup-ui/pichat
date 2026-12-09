@@ -490,3 +490,32 @@ test("AI (015): danh sách cho phép + giới hạn 30 lượt/giờ + lịch s�
   assert.equal((await db.query("select * from pichat_ai_chat")).rows.length, 1);
   await rejects(as(db, null, "select * from pichat_ai_chat"), DENY);
 });
+
+test("Phím tắt AI (016): chỉ chủ tạo token, chỉ lưu hash, thu hồi được, dùng chung giới hạn", async () => {
+  await db.query("delete from pichat_ai_usage");
+  await rejects(as(db, B, "select pichat_ai_token_create('x')"), /chủ dự án|permission|42501/i);
+  const t = (await rows(A, "select pichat_ai_token_create('iPhone') r"))[0].r;
+  assert.match(t.token, /^pcs_[0-9a-f]{64}$/);
+  assert.equal((await rows(A, "select id, label, revoked_at from pichat_ai_tokens")).length, 1);
+  await rejects(as(db, A, "select token_hash from pichat_ai_tokens"), DENY);
+  assert.equal((await rows(B, "select id from pichat_ai_tokens")).length, 0, "người khác không thấy token của chủ");
+  await rejects(as(db, A, "insert into pichat_ai_tokens(user_id, token_hash) values ($1, 'x')", [A]), DENY);
+  await rejects(as(db, A, "select pichat_ai_shortcut_take('x')"), DENY);
+  const hash = (await db.query("select token_hash h from pichat_ai_tokens")).rows[0].h;
+  assert.notEqual(hash, t.token); assert.equal(hash.length, 64);
+  const take = async (h) => (await db.query("select pichat_ai_shortcut_take($1, 'shortcut:better', 30) r", [h])).rows[0].r;
+  assert.equal((await take("sai")).reason, "unauthenticated");
+  assert.equal((await take(hash)).ok, true);
+  assert.ok((await db.query("select last_used_at from pichat_ai_tokens")).rows[0].last_used_at, "ghi last_used_at");
+  for (let i = 0; i < 29; i++) assert.equal((await take(hash)).ok, true);
+  assert.equal((await take(hash)).reason, "rate_limited", "đủ 30 lượt");
+  assert.equal((await rows(A, "select pichat_ai_take('better', 30) r"))[0].r.reason, "rate_limited", "giới hạn dùng chung với app");
+  await db.query("delete from pichat_ai_usage");
+  assert.equal((await rows(A, "select pichat_ai_token_revoke($1) r", [t.id]))[0].r, true);
+  assert.equal((await take(hash)).reason, "unauthenticated", "token thu hồi → 401");
+  const t3 = (await rows(A, "select pichat_ai_token_create('b') r"))[0].r;
+  const h3 = (await db.query("select token_hash h from pichat_ai_tokens where id=$1", [t3.id])).rows[0].h;
+  await db.query("delete from pichat_ai_allow where user_id=$1", [A]);
+  assert.equal((await take(h3)).reason, "forbidden", "gỡ khỏi allowlist → 403");
+  await db.query("insert into pichat_ai_allow(user_id) values ($1)", [A]);
+});

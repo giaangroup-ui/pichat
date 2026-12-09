@@ -248,6 +248,10 @@ export async function createSupabaseBackend() {
       }
       return { text: out, model };
     },
+    aiShortcutUrl: `${URL_}/functions/v1/pichat-ai-shortcut`,
+    async aiTokens() { return ok(await sb.from('pichat_ai_tokens').select('id,label,created_at,last_used_at,revoked_at').order('created_at', { ascending: false }).limit(20)); },
+    async aiTokenCreate(label) { return ok(await sb.rpc('pichat_ai_token_create', { p_label: label || 'iPhone' })); },
+    async aiTokenRevoke(id) { return ok(await sb.rpc('pichat_ai_token_revoke', { p_id: id })); },
     async aiChatHistory() { return ok(await sb.from('pichat_ai_chat').select('id,role,content,created_at').order('created_at', { ascending: false }).limit(60)).reverse(); },
     async aiChatAdd(role, content) { return ok(await sb.from('pichat_ai_chat').insert({ user_id: user.id, role, content }).select('id,role,content,created_at').single()); },
     async aiChatClear() { ok(await sb.from('pichat_ai_chat').delete().eq('user_id', user.id)); },

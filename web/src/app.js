@@ -17,6 +17,7 @@ import { setIncomingRing } from './sound.js';
 import { makeVideoPoster, isVideoAttachment, isVideoPreview, videoLabel } from './video.js';
 import { presenceText, exactStamp } from './time.js';
 import { openAiSheet, renderAiChat } from './ai.js';
+import { shortcutPanel } from './ai-shortcut.js';
 import { isDesktop, sendStatus, sendNewMessage, initDesktop, showDownload, DOWNLOAD_URL } from './desktop.js';
 
 const REACTS = ['❤️', '👍', '😆', '😮', '😭', '😡'];
@@ -178,7 +179,8 @@ export function startApp(api, root, user) {
   // ───── Thông báo (cài đặt đồng bộ máy chủ + thiết bị) ─────
   // ───── Trợ lý Pi AI (chỉ chủ dự án; quyền do máy chủ quyết định) ─────
   const aiOn = () => !!S.ai?.allowed;
-  function syncAi() { document.querySelectorAll('.ai-btn').forEach((b) => { b.hidden = !aiOn(); }); if (S.tab === 'chats' && !S.filter) renderChats(); }
+  function syncAi() { document.querySelectorAll('.ai-btn').forEach((b) => { b.hidden = !aiOn(); }); if (S.tab === 'chats' && !S.filter) renderChats(); else if (S.tab === 'me') renderMe(); }
+  function openAiShortcut() { if (aiOn()) modal('Phím tắt Pi AI cho iPhone', shortcutPanel({ api, copyText }), (close) => [h('button', { class: 'btn primary', onclick: close }, 'Xong')]).classList.add('sc-modal'); }
   function aiContext() { const c = convById(S.active); return (S.msgs.get(S.active) || []).filter((m) => m.type === 'text' && m.body && !m.recalled_at).slice(-10).map((m) => ({ me: m.sender_id === S.me.id, name: m.sender_id === S.me.id ? 'Tôi' : nameOf(m.sender_id), text: m.body })); }
   function openAi() {
     if (!aiOn()) return;
@@ -634,13 +636,14 @@ export function startApp(api, root, user) {
         h('div', { class: 'card menu' },
           h('button', { class: 'menu-item', id: 'me-cloud', onclick: openSelf }, ic('cloud'), 'Cloud của tôi'),
           h('button', { class: 'menu-item', id: 'me-theme', onclick: () => { setTheme(getTheme() === 'dark' ? 'light' : 'dark'); renderMe(); } }, ic(getTheme() === 'dark' ? 'sun' : 'moon'), getTheme() === 'dark' ? 'Chuyển giao diện sáng' : 'Chuyển giao diện tối'),
+          aiOn() ? h('button', { class: 'menu-item', id: 'me-ai-shortcut', onclick: openAiShortcut }, ic('sparkle'), 'Phím tắt Pi AI cho iPhone') : null,
           h('button', { class: 'menu-item', id: 'me-settings', onclick: openSettings }, ic('gear'), 'Cài đặt (mã PIN trò chuyện ẩn, thông báo)'),
           h('button', { class: 'menu-item', id: 'install-btn', hidden: !window.__pichatInstall, onclick: () => window.__pichatInstall?.() }, ic('install'), 'Cài PiChat lên máy'),
           h('button', { class: 'menu-item', id: 'invite-me', onclick: openInvite }, ic('users'), 'Mời bạn dùng PiChat (link + mã QR)'),
           h('button', { class: 'menu-item', id: 'change-pw', onclick: openChangePassword }, ic('lock'), 'Đổi / tạo mật khẩu'),
           h('button', { class: 'menu-item', id: 'set-phone', onclick: openSetPhone }, ic('phone'), api.phone ? 'Đổi số điện thoại đăng nhập' : 'Thêm số điện thoại đăng nhập'),
           h('button', { class: 'menu-item', onclick: openHelp }, ic('help'), 'Hỗ trợ'),
-          h('button', { class: 'menu-item danger', onclick: async () => { await api.signOut(); } }, ic('logout'), 'Đăng xuất')),
+          h('button', { class: 'menu-item danger', onclick: async () => { try { localStorage.removeItem('pichat-ai-shortcut-token'); } catch { /* */ } await api.signOut(); } }, ic('logout'), 'Đăng xuất')),
         h('p', { class: 'muted sm center' }, `PiChat · phiên bản ${__APP_VERSION__}`)));
   }
 

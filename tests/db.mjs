@@ -2,7 +2,7 @@
 import { PGlite } from "@electric-sql/pglite";
 import fs from "node:fs";
 const read = (rel) => fs.readFileSync(new URL(rel, import.meta.url), "utf8");
-export const MIGRATIONS = ["../supabase/migrations/001_pichat.sql", "../supabase/migrations/002_storage_realtime.sql", "../supabase/migrations/003_hardening.sql", "../supabase/migrations/004_phone.sql", "../supabase/migrations/005_invite.sql", "../supabase/migrations/006_zalo.sql", "../supabase/migrations/007_tools.sql", "../supabase/migrations/008_push.sql", "../supabase/migrations/009_retention.sql", "../supabase/migrations/010_status_dot.sql", "../supabase/migrations/011_effects.sql", "../supabase/migrations/013_list_video.sql", "../supabase/migrations/014_presence.sql", "../supabase/migrations/015_ai_assistant.sql"];
+export const MIGRATIONS = ["../supabase/migrations/001_pichat.sql", "../supabase/migrations/002_storage_realtime.sql", "../supabase/migrations/003_hardening.sql", "../supabase/migrations/004_phone.sql", "../supabase/migrations/005_invite.sql", "../supabase/migrations/006_zalo.sql", "../supabase/migrations/007_tools.sql", "../supabase/migrations/008_push.sql", "../supabase/migrations/009_retention.sql", "../supabase/migrations/010_status_dot.sql", "../supabase/migrations/011_effects.sql", "../supabase/migrations/013_list_video.sql", "../supabase/migrations/014_presence.sql", "../supabase/migrations/015_ai_assistant.sql", "../supabase/migrations/016_ai_shortcut_tokens.sql"];
 
 export async function makeDb() {
   const db = new PGlite();
