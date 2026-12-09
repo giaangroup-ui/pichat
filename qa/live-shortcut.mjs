@@ -96,7 +96,9 @@ try {
       await O.click('#me-ai-shortcut'); await O.waitForSelector('#sc-panel'); await O.waitForFunction(() => document.querySelectorAll('.sc-tok').length >= 0 && !/Đang tải/.test(document.querySelector('#sc-panel').textContent), { timeout: 15000 });
       await O.click('#sc-create'); await O.waitForSelector('#sc-token', { timeout: 15000 }); const shown = await O.$eval('#sc-token', (e) => e.textContent); assert(/^pcs_[0-9a-f]{64}$/.test(shown), 'token hiển thị'); 
       assert(!(await O.$eval('#sc-copy-token', (e) => e.disabled)), 'nút chép tắt'); assert(await O.evaluate(() => document.querySelectorAll('.sc-tok').length) === 2, 'danh sách token');
+      await O.evaluate(() => { const t = document.querySelector('#sc-token'); t.dataset.real = t.textContent; t.textContent = 'pcs_' + '•'.repeat(40) + ' (che trong ảnh chụp)'; }); // ảnh chụp không chứa token thật
       await O.screenshot({ path: SHOTS + 'live-shortcut-token-mobile.jpg', type: 'jpeg', quality: 80 });
+      await O.evaluate(() => { const t = document.querySelector('#sc-token'); t.textContent = t.dataset.real; delete t.dataset.real; });
       const ov = await O.evaluate(() => { const m = document.querySelector('.sc-modal .modal'); return { page: document.documentElement.scrollWidth - innerWidth, modal: m.scrollWidth - m.clientWidth, right: m.getBoundingClientRect().right - innerWidth }; }); console.log('   tràn:', JSON.stringify(ov)); assert(ov.page <= 0 && ov.modal <= 0 && ov.right <= 1, 'tràn ngang');
       await O.evaluate(() => document.querySelector('#sc-guide').scrollIntoView()); await sleep(300); await O.screenshot({ path: SHOTS + 'live-shortcut-huongdan-mobile.jpg', type: 'jpeg', quality: 80 });
       await O.evaluate(() => { const s = document.querySelectorAll('.sc-step'); s[5]?.scrollIntoView(); }); await sleep(300); await O.screenshot({ path: SHOTS + 'live-shortcut-buoc6-mobile.jpg', type: 'jpeg', quality: 80 });
