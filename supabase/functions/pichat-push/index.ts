@@ -11,7 +11,7 @@ const db = createClient(env('SUPABASE_URL'), env('SUPABASE_SERVICE_ROLE_KEY'), {
 const CORS = { 'Access-Control-Allow-Origin': '*', 'Access-Control-Allow-Headers': 'authorization, x-client-info, apikey, content-type', 'Access-Control-Allow-Methods': 'POST, OPTIONS' };
 const json = (b: unknown, status = 200) => new Response(JSON.stringify(b), { status, headers: { ...CORS, 'Content-Type': 'application/json' } });
 const DEF = { enabled: true, preview: true, sound: true, calls: true, groups: true };
-type Payload = { title: string; body: string; tag: string; url: string; kind: string; sound: boolean; conv?: string };
+type Payload = { title: string; body: string; tag: string; url: string; kind: string; sound: boolean; conv?: string; callId?: string; level?: string };
 
 function snippet(m: any): string {
   switch (m.type) {
@@ -37,7 +37,7 @@ function snippet(m: any): string {
 const cut = (s: string, n = 140) => (s.length > n ? s.slice(0, n - 1) + '…' : s);
 
 async function sendTo(userIds: string[], build: (uid: string) => Payload | null, ttl: number, urgency: 'high' | 'normal') {
-  const out = { recipients: 0, sent: 0, failed: 0, removed: 0, errors: [] as string[] };
+  const out = { recipients: 0, sent: 0, failed: 0, removed: 0, statuses: [] as number[], errors: [] as string[] };
   if (!userIds.length) return out;
   const { data: subs } = await db.from('push_subscriptions').select('id,user_id,endpoint,p256dh,auth,created_at,last_ok_at').in('user_id', userIds);
   const jobs: Promise<void>[] = [];
@@ -46,13 +46,13 @@ async function sendTo(userIds: string[], build: (uid: string) => Payload | null,
     const p = build(s.user_id); if (!p) continue;
     if (!seen.has(s.user_id)) { seen.add(s.user_id); out.recipients++; }
     jobs.push(webpush.sendNotification({ endpoint: s.endpoint, keys: { p256dh: s.p256dh, auth: s.auth } }, JSON.stringify(p), { TTL: ttl, urgency, topic: p.tag.replace(/[^A-Za-z0-9_-]/g, '').slice(0, 32) })
-      .then(async () => { out.sent++; await db.from('push_subscriptions').update({ last_ok_at: new Date().toISOString() }).eq('id', s.id); })
+      .then(async (r: any) => { out.sent++; out.statuses.push(r?.statusCode ?? 0); await db.from('push_subscriptions').update({ last_ok_at: new Date().toISOString() }).eq('id', s.id); })
       .catch(async (e: any) => {
         const code = e?.statusCode;
         // 410 = thiết bị đã huỷ đăng ký → xoá. 404 có thể xảy ra vài phút đầu sau khi đăng ký (FCM chưa đồng bộ) → chỉ xoá khi đăng ký đã cũ
         const young = !s.last_ok_at && Date.now() - new Date(s.created_at).getTime() < 15 * 60e3;
         if (code === 410 || (code === 404 && !young)) { out.removed++; await db.from('push_subscriptions').delete().eq('id', s.id); }
-        else { out.failed++; out.errors.push(`${code ?? ''} ${String(e?.body ?? e?.message ?? e).slice(0, 120)}`); }
+        else { out.failed++; if (code) out.statuses.push(code); out.errors.push(`${code ?? ''} ${String(e?.body ?? e?.message ?? e).slice(0, 120)}`); }
       }));
   }
   await Promise.all(jobs);
@@ -99,15 +99,29 @@ async function onMessage(id: string) {
   }, 86400, 'high');
 }
 
+const kindVi = (k: string) => (k === 'video' ? 'video' : 'thoại');
 async function onCall(id: string) {
   const { data: c } = await db.from('calls').select('id,conversation_id,caller_id,callee_id,kind,status').eq('id', id).maybeSingle();
   if (!c || c.status !== 'ringing') return { skipped: 'not ringing' };
   const { data: caller } = await db.from('profiles').select('display_name').eq('id', c.caller_id).single();
   const set = await settingsOf([c.callee_id]);
   return sendTo([c.callee_id], (u) => (set(u).calls ? {
-    kind: 'call', conv: c.conversation_id, tag: 'call-' + c.id, url: './#/c/' + c.conversation_id, sound: true, level: 'red',
-    title: `Cuộc gọi đến từ ${caller?.display_name ?? 'ai đó'}`, body: `Cuộc gọi ${c.kind === 'video' ? 'video' : 'thoại'} — chạm để mở PiChat`,
+    kind: 'call', conv: c.conversation_id, callId: c.id, tag: 'call-' + c.id, url: `./?call=${c.id}#/c/${c.conversation_id}`, sound: true, level: 'red',
+    title: `📞 ${caller?.display_name ?? 'Ai đó'} đang gọi ${kindVi(c.kind)}`, body: 'Chạm để mở PiChat và trả lời cuộc gọi',
   } : null), 40, 'high');
+}
+
+// cuộc gọi nhỡ: người gọi huỷ khi chưa nghe máy, hoặc hết giờ chuông. Cùng tag với thông báo đang gọi → thay thế nó.
+async function onMissed(id: string) {
+  const { data: c } = await db.from('calls').select('id,conversation_id,caller_id,callee_id,kind,status,created_at').eq('id', id).maybeSingle();
+  if (!c || !['missed', 'cancelled'].includes(c.status)) return { skipped: 'not missed' };
+  const { data: caller } = await db.from('profiles').select('display_name').eq('id', c.caller_id).single();
+  const set = await settingsOf([c.callee_id]);
+  const at = new Date(c.created_at).toLocaleTimeString('vi-VN', { hour: '2-digit', minute: '2-digit', timeZone: 'Asia/Ho_Chi_Minh' });
+  return sendTo([c.callee_id], (u) => (set(u).calls ? {
+    kind: 'missed', conv: c.conversation_id, callId: c.id, tag: 'call-' + c.id, url: `./?call=${c.id}#/c/${c.conversation_id}`, sound: true, level: 'red',
+    title: `Cuộc gọi nhỡ từ ${caller?.display_name ?? 'ai đó'}`, body: `Cuộc gọi ${kindVi(c.kind)} lúc ${at} (giờ Việt Nam) — chạm để mở trò chuyện`,
+  } : null), 86400, 'high');
 }
 
 Deno.serve(async (req) => {
@@ -118,6 +132,7 @@ Deno.serve(async (req) => {
     if (SECRET && req.headers.get('x-pichat-secret') === SECRET) {
       if (body.type === 'message' && body.id) return json(await onMessage(body.id));
       if (body.type === 'call' && body.id) return json(await onCall(body.id));
+      if (body.type === 'missed' && body.id) return json(await onMissed(body.id));
       return json({ error: 'bad type' }, 400);
     }
     // người dùng đăng nhập: chỉ gửi thử tới thiết bị của chính mình

@@ -359,6 +359,7 @@ export async function createDemoBackend() {
       put('calls', c); change('calls', 'INSERT', c); return c;
     },
     async updateCall(id, patch) { const s = load(); const c = { ...(callCache.get(id) || {}), ...(s.calls.find((x) => x.id === id) || {}) }; Object.assign(c, patch); put('calls', c); change('calls', 'UPDATE', c); return c; },
+    async ringingCalls(sinceMs = 40000) { return load().calls.filter((x) => x.callee_id === uid && x.status === 'ringing' && Date.now() - new Date(x.created_at) < sinceMs); },
     async getCall(id) { return load().calls.find((x) => x.id === id); },
     async joinCall(callId, onSignal) {
       signalHandlers.set(callId, onSignal);

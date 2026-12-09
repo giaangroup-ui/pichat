@@ -3,6 +3,7 @@ import { h, avatar, fmtDur, toast } from './util.js';
 import { ic } from './icons.js';
 import { startRing, stopRing, endTone } from './sound.js';
 import { isDesktop, sendNewMessage } from './desktop.js';
+import { showCallNotice, closeCallNotice } from './push.js';
 
 const RING_TIMEOUT = 40000;
 
@@ -184,13 +185,13 @@ export function createCallManager(api, { profileOf, onLog }) {
     cur.ringTimeout = setTimeout(() => { if (cur?.state === 'ringing') finish('missed', false); }, RING_TIMEOUT);
     if (isDesktop()) sendNewMessage({ urgent: true, call: true, conv: call.conversation_id, title: `Cuộc gọi đến từ ${peer?.display_name || 'ai đó'}`, body: `Cuộc gọi ${call.kind === 'video' ? 'video' : 'thoại'} — bấm để mở PiChat` });
     else if (document.hidden && 'Notification' in window && Notification.permission === 'granted') {
-      try { new Notification('PiChat', { body: `${peer?.display_name} đang gọi ${call.kind === 'video' ? 'video' : 'thoại'}…`, tag: 'call-' + call.id }); } catch {}
+      showCallNotice(call.id, `📞 ${peer?.display_name || 'Ai đó'} đang gọi ${call.kind === 'video' ? 'video' : 'thoại'}`, 'Chạm để trả lời cuộc gọi', `./?call=${call.id}#/c/${call.conversation_id}`);
     }
   }
 
   async function accept() {
     if (!cur || cur.role !== 'callee' || cur.state !== 'ringing') return;
-    stopRing(); clearTimeout(cur.ringTimeout); setState('connecting');
+    stopRing(); clearTimeout(cur.ringTimeout); closeCallNotice(cur.call.id); setState('connecting');
     try { cur.local = await getMedia(cur.kind); } catch {
       try { cur.local = await getMedia('voice'); } catch { toast('Không truy cập được micro'); return decline(); }
     }
@@ -226,7 +227,7 @@ export function createCallManager(api, { profileOf, onLog }) {
     qa.history.push({ role: c.role, status, duration, kind: c.kind });
     const msg = { ended: `Kết thúc · ${fmtDur(duration)}`, declined: c.role === 'caller' ? 'Người nhận bận' : 'Đã từ chối', missed: c.role === 'caller' ? 'Không trả lời' : 'Cuộc gọi nhỡ', cancelled: 'Đã huỷ' }[status] || 'Đã kết thúc';
     ui.status.textContent = msg; ui.root.dataset.state = 'ended'; setQa({ state: 'ended' });
-    stopRing(); endTone();
+    stopRing(); endTone(); if (c.call) closeCallNotice(c.call.id);
     setTimeout(cleanup, 1200, c);
   }
   function cleanup(c = cur) {

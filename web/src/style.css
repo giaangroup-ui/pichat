@@ -621,3 +621,6 @@ button, a, .icon-btn { touch-action: manipulation; }
 .sc-pill { background: #fff; border-radius: 999px; padding: 1px 9px; border: 1px solid #0002; max-width: 100%; overflow-wrap: anywhere; }
 .sc-pill.on { background: #34c759; color: #fff; border-color: transparent; } .sc-pill.var { background: #e3ecff; color: #0444fc; border-color: #0444fc33; }
 .sc-empty { color: #888; font-style: italic; padding: 2px 0; }
+/* ───── v0.9.2 nhắc bật thông báo / cuộc gọi ───── */
+.push-hint { position: fixed; left: 10px; right: 10px; bottom: calc(10px + env(safe-area-inset-bottom)); z-index: 60; background: #102a52; color: #fff; border-radius: 14px; padding: 12px 14px; font-size: 13.5px; line-height: 1.45; display: flex; flex-wrap: wrap; gap: 8px; align-items: center; justify-content: flex-end; box-shadow: 0 10px 30px #0005; max-width: 520px; margin: 0 auto; }
+.push-hint span { flex: 1 1 100%; }

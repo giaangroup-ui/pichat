@@ -40,12 +40,26 @@ export async function disablePush(api) {
   try { await api.unregisterPush(sub.endpoint); } catch { /* bỏ qua */ }
   await sub.unsubscribe().catch(() => {});
 }
-/** gọi khi mở app: thiết bị đã bật thì đăng ký lại cho tài khoản đang đăng nhập (đổi tài khoản / khoá đổi) */
+/** gọi mỗi lần mở app: đã cho phép thông báo thì TỰ đăng ký lại (kể cả khi đăng ký cũ bị hệ điều hành xoá) và gắn vào tài khoản đang đăng nhập */
 export async function refreshPush(api) {
-  if (permission() !== 'granted') return false;
-  const sub = await currentSub(); if (!sub) return false;
-  const j = sub.toJSON();
-  try { await api.registerPush({ endpoint: j.endpoint, p256dh: j.keys.p256dh, auth: j.keys.auth, ua: navigator.userAgent }); return true; } catch { return false; }
+  if (!pushSupported() || (isIOS() && !isStandalone()) || permission() !== 'granted') return false;
+  try {
+    let sub = await currentSub();
+    if (!sub) { const r = await reg(); await navigator.serviceWorker.ready; sub = await r.pushManager.subscribe({ userVisibleOnly: true, applicationServerKey: b64ToBytes(VAPID_PUBLIC_KEY) }); }
+    const j = sub.toJSON();
+    await api.registerPush({ endpoint: j.endpoint, p256dh: j.keys.p256dh, auth: j.keys.auth, ua: navigator.userAgent });
+    return true;
+  } catch { return false; }
+}
+/** thông báo cuộc gọi qua service worker (new Notification không chạy trên iPhone/Android) */
+export async function showCallNotice(id, title, body, url) {
+  try {
+    const r = await navigator.serviceWorker.ready;
+    await r.showNotification(title, { body, tag: 'call-' + id, renotify: false, requireInteraction: true, vibrate: [500, 200, 500, 200, 500], icon: 'icons/icon-192-red.png', badge: 'icons/badge-mono.png', data: { url, kind: 'call', callId: id } });
+  } catch { /* bỏ qua */ }
+}
+export async function closeCallNotice(id) {
+  try { const r = await navigator.serviceWorker.getRegistration('./'); (await r?.getNotifications({ tag: 'call-' + id }))?.forEach((n) => n.close()); } catch { /* bỏ qua */ }
 }
 export function setBadge(n) {
   try { if (!('setAppBadge' in navigator)) return; n > 0 ? navigator.setAppBadge(n) : navigator.clearAppBadge(); } catch { /* bỏ qua */ }

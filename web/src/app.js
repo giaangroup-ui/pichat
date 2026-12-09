@@ -9,7 +9,7 @@ import { pinDialog } from './zalo/pin.js';
 import { fold } from './zalo/emoji.js';
 import { EFFECTS, fxEnabled, setFxEnabled, wasPlayed, markPlayed, looksLoving } from './effects.js';
 import { getTheme, setTheme } from './theme.js';
-import { pushState, enablePush, disablePush, refreshPush, setBadge, isIOS, isStandalone } from './push.js';
+import { pushState, enablePush, disablePush, refreshPush, setBadge, isIOS, isStandalone, closeCallNotice } from './push.js';
 import { statusOf as dotStatusOf, convLevel, dotEnabled, setDotEnabled, DOT_LABELS } from './status.js';
 import { setFavicon } from './favicon.js';
 import { SOUNDS, SLOTS, getSoundPrefs, setSoundPrefs, setCustomSound, customName, playSound, stopSound, setMuteUntil, isMuted as soundMuted } from './sounds.js';
@@ -228,7 +228,7 @@ export function startApp(api, root, user) {
       sw('groups', 'Thông báo tin nhắn nhóm', 'Tắt thì nhóm chỉ báo khi có người @nhắc bạn', off),
       sw('sound', 'Âm thanh thông báo', null),
       soundSection(redraw),
-      sw('calls', 'Thông báo cuộc gọi đến', 'Báo cuộc gọi khi đóng app'),
+      sw('calls', 'Thông báo cuộc gọi đến và cuộc gọi nhỡ', 'Báo cuộc gọi khi đóng app'),
       h('div', { class: 'dot-legend', id: 'dot-legend' }, h('b', {}, 'Chấm màu trạng thái'),
         ...[['red', 'Đỏ — gấp: có tin khẩn cấp, được @nhắc tên (kể cả @All) hoặc cuộc gọi nhỡ chưa xem'],
             ['yellow', 'Vàng — bình thường: có tin nhắn chưa đọc'],
@@ -249,6 +249,7 @@ export function startApp(api, root, user) {
       else if (st === 'unsupported') dev.replaceChildren(line('Trình duyệt này không hỗ trợ thông báo đẩy. Hãy dùng Chrome / Edge / Safari mới.', 'warn'));
       else dev.replaceChildren(line('Thiết bị này chưa bật thông báo đẩy — chưa nhận được tin khi đóng app.'),
         btn('push-on', 'Bật thông báo trên thiết bị này', 'primary', async () => { await enablePush(api); S.pushOn = true; toast('Đã bật thông báo trên thiết bị này'); }));
+      if (isIOS()) dev.append(h('p', { class: 'muted sm', id: 'ios-limit' }, 'iPhone: cuộc gọi đến hiện bằng thông báo kèm âm báo mặc định của iOS, không đổ chuông liên tục như cuộc gọi thường (PWA không dùng được CallKit). Hãy bật Cài đặt › Thông báo › PiChat (Cho phép thông báo, Âm thanh, Màn hình khoá) và tắt chế độ Tập trung / Không làm phiền. Khi đang mở PiChat thì có màn hình gọi và chuông trong app.'));
     })();
     return sec;
   }
@@ -1747,9 +1748,39 @@ export function startApp(api, root, user) {
     api.on('profiles', (p) => { cacheProfiles([p]); reloadConvsSoon(); }),
     api.on('presence', (set) => { S.online = set; if (!S.filter) renderList(); if (S.active) renderThreadHead(); }));
 
+  // ── cuộc gọi: bắt kịp cuộc gọi đang đổ chuông + mở từ thông báo ──
+  const CALL_WINDOW = 40000;
+  async function checkRinging() { try { (await api.ringingCalls(CALL_WINDOW)).forEach((r) => calls.onCallRow(r)); } catch { /* bỏ qua */ } }
+  async function openFromCall(id) {
+    closeCallNotice(id);
+    let row; try { row = await api.getCall(id); } catch { /* bỏ qua */ }
+    if (!row) return toast('Không tìm thấy cuộc gọi này');
+    const mine = row.callee_id === S.me?.id;
+    if (row.conversation_id && location.hash !== '#/c/' + row.conversation_id) location.hash = '#/c/' + row.conversation_id;
+    if (mine && row.status === 'ringing' && Date.now() - new Date(row.created_at) < CALL_WINDOW) return calls.onCallRow(row);
+    const peer = await profileOf(mine ? row.caller_id : row.callee_id).catch(() => null);
+    const name = peer?.display_name || 'ai đó';
+    if (mine && ['ringing', 'missed', 'cancelled'].includes(row.status)) toast(`Cuộc gọi nhỡ từ ${name}`, { icon: '📞' });
+    else toast('Cuộc gọi đã kết thúc', { icon: '📞' });
+  }
+  // thiết bị chưa đăng ký đẩy / bị chặn → nhắc bật (cần chạm của người dùng vì iOS không cho tự xin quyền)
+  async function pushHint() {
+    if (isDesktop() || document.getElementById('push-hint')) return;
+    const st = await pushState();
+    if (st === 'on' || st === 'unsupported') return;
+    if (Date.now() - (Number(localStorage.getItem('pichat-push-hint')) || 0) < 3 * 864e5) return;
+    const close = () => { localStorage.setItem('pichat-push-hint', String(Date.now())); bar.remove(); };
+    const msg = st === 'ios-install' ? '📱 Để nhận cuộc gọi và tin nhắn khi đóng app: bấm Chia sẻ trong Safari → "Thêm vào MH chính", rồi mở PiChat từ màn hình chính.'
+      : st === 'denied' ? '🚫 Thông báo của PiChat đang bị chặn. ' + (isIOS() ? 'Mở Cài đặt › Thông báo › PiChat → bật Cho phép thông báo, rồi mở lại PiChat.' : 'Bật lại trong cài đặt trang web → Thông báo.')
+      : '🔔 Bật thông báo để nhận cuộc gọi, cuộc gọi nhỡ và tin nhắn khi đóng app.';
+    const bar = h('div', { class: 'push-hint', id: 'push-hint', role: 'alert' }, h('span', {}, msg),
+      st === 'off' ? h('button', { class: 'btn sm primary', id: 'push-hint-on', onclick: async (e) => { e.target.disabled = true; try { await enablePush(api); S.pushOn = true; toast('Đã bật thông báo trên thiết bị này'); bar.remove(); } catch (er) { toast(er.message || viError(er)); e.target.disabled = false; } } }, 'Bật ngay') : null,
+      h('button', { class: 'btn sm', id: 'push-hint-later', onclick: close }, 'Để sau'));
+    document.body.append(bar);
+  }
   const onSwMsg = (e) => {
     const d = e.data || {};
-    if (d.type === 'open' && d.url) { const u = new URL(d.url); if (u.hash && u.hash !== location.hash) location.hash = u.hash; }
+    if (d.type === 'open' && d.url) { const u = new URL(d.url); if (u.hash && u.hash !== location.hash) location.hash = u.hash; if (d.callId) openFromCall(d.callId); }
   };
   navigator.serviceWorker?.addEventListener('message', onSwMsg);
   function route() {
@@ -1759,7 +1790,7 @@ export function startApp(api, root, user) {
   addEventListener('hashchange', route);
   // bàn phím ảo mở/đóng làm đổi chiều cao: nếu đang xem cuối cuộc trò chuyện thì giữ nguyên ở cuối
   addEventListener('pichat:viewport', (e) => { if (!T.list?.isConnected) return; const { h: nh, prev } = e.detail || {}; const gap = T.list.scrollHeight - T.list.scrollTop - T.list.clientHeight; if (gap <= Math.max(0, (prev || 0) - (nh || 0)) + 120) { scrollBottom(); requestAnimationFrame(scrollBottom); } });
-  const onVis = () => { if (document.visibilityState === 'visible') { markSeen(); reloadConvs(); if (fxPending.size) { const l = [...fxPending.values()]; fxPending.clear(); l.slice(0, -1).forEach((x) => markPlayed(x.id)); playFx(l.at(-1)); } } };
+  const onVis = () => { if (document.visibilityState === 'visible') { markSeen(); reloadConvs(); checkRinging(); if (fxPending.size) { const l = [...fxPending.values()]; fxPending.clear(); l.slice(0, -1).forEach((x) => markPlayed(x.id)); playFx(l.at(-1)); } } };
   document.addEventListener('visibilitychange', onVis);
   const onDocClick = (e) => { if (T.panel && !T.panel.hidden && !e.target.closest('.sticker-panel, .tool-sticker, .emoji-btn, .panel-btn')) T.panel.hidden = true; };
   document.addEventListener('pointerdown', onDocClick);
@@ -1779,9 +1810,11 @@ export function startApp(api, root, user) {
     setIncomingRing(() => { if (!S.notif.sound || soundMuted()) return 'off'; const id = getSoundPrefs().call; if (id === 'pichat') return null; if (id === 'off') return 'off'; playSound('call', { loop: true, force: true }); return { stop: stopSound }; });
     api.aiStatus().then((st) => { S.ai = st; syncAi(); if (location.hash === '#/ai') showAi(); }).catch(() => {});
     await Promise.all([loadConvs(convP), loadContacts(), loadNotify()]);
-    refreshPush(api).then((on) => { S.pushOn = on; });
+    refreshPush(api).then((on) => { S.pushOn = on; }).finally(() => setTimeout(pushHint, 2500));
     S.convs.filter((c) => c.unread > 0).forEach((c) => api.mark(c.id, false).catch(() => {}));
     route();
+    const qp = new URLSearchParams(location.search), cid = qp.get('call');
+    if (cid) { qp.delete('call'); history.replaceState(null, '', location.pathname + (qp.toString() ? '?' + qp : '') + location.hash); openFromCall(cid); } else checkRinging();
     processInvite();
     document.body.classList.add('ready');
   })().catch((e) => toast('Lỗi tải dữ liệu: ' + e.message));

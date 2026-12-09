@@ -317,6 +317,8 @@ export async function createSupabaseBackend() {
     // cuộc gọi
     async startCall(conv, callee, kind) { return ok(await sb.from('calls').insert({ conversation_id: conv, caller_id: user.id, callee_id: callee, kind }).select().single()); },
     async updateCall(id, patch) { return ok(await sb.from('calls').update(patch).eq('id', id).select().single()); },
+    // cuộc gọi đang đổ chuông tới tôi (mở app từ thông báo / từ nền: bắt kịp cuộc gọi đã lỡ sự kiện realtime)
+    async ringingCalls(sinceMs = 40000) { return ok(await sb.from('calls').select('*').eq('callee_id', user.id).eq('status', 'ringing').gte('created_at', new Date(Date.now() - sinceMs).toISOString())); },
     async getCall(id) { return ok(await sb.from('calls').select('*').eq('id', id).single()); },
     joinCall(callId, onSignal) {
       return new Promise((resolve) => {
