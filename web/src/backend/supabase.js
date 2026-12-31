@@ -271,6 +271,8 @@ export async function createSupabaseBackend() {
     // ── thông báo đẩy (008) ──
     async registerPush({ endpoint, p256dh, auth, ua }) { ok(await sb.rpc('register_push', { p_endpoint: endpoint, p_p256dh: p256dh, p_auth: auth, p_ua: ua || null })); },
     async unregisterPush(endpoint) { ok(await sb.from('push_subscriptions').delete().eq('endpoint', endpoint)); },
+    async registerNativePush({ platform, token, deviceName, appVersion }) { ok(await sb.rpc('register_native_push', { p_platform: platform, p_token: token, p_device_name: deviceName || null, p_app_version: appVersion || null })); },
+    async unregisterNativePush(token) { ok(await sb.from('native_push_tokens').delete().eq('token', token)); },
     async pushDevices() { return ok(await sb.from('push_subscriptions').select('id,endpoint,user_agent,created_at,last_ok_at').order('created_at', { ascending: false })); },
     async getNotifySettings() { const r = ok(await sb.from('notification_settings').select('enabled,preview,sound,calls,groups').maybeSingle()); return { enabled: true, preview: true, sound: true, calls: true, groups: true, ...(r || {}) }; },
     async setNotifySettings(patch) { ok(await sb.from('notification_settings').upsert({ user_id: user.id, ...patch, updated_at: new Date().toISOString() }, { onConflict: 'user_id' })); },

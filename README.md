@@ -122,3 +122,5 @@ Gọi nhóm (SFU: LiveKit/Cloudflare Calls), chỉnh sửa tin, chặn người 
 GIF (cần khoá GIPHY/Tenor), nhắc hẹn bằng thông báo đẩy khi đóng app (cần pg_cron), tiếng Anh, đồng bộ danh bạ điện thoại.
 
 > Lưu ý TURN: thông tin TURN nằm trong bundle công khai — dùng khoá TURN có hạn mức/ngắn hạn (Metered/Cloudflare cấp API tạo credential tạm) khi có nhiều người dùng.
+
+  - v0.9.4: **App Android native (Capacitor)** trong `mobile/` (`com.giaangroup.pichat`, logo #0444fc). Nạp bundle cục bộ từ `web/dist` để mở nhanh; nhắc tải APK mới khi có phiên bản mới. Push native qua FCM HTTP v1 (migration `019_native_push.sql`: bảng `native_push_tokens` + RPC `register_native_push`, Edge Function `pichat-push` gửi cả Web Push lẫn FCM data-only ưu tiên cao). Cuộc gọi đến mở màn hình toàn màn hình (`IncomingCallActivity`) + chuông lặp (`CallRingService`, tự tắt sau 60s) kể cả khi khoá máy; cuộc gọi nhỡ hiện thông báo và tự tắt chuông. GitHub Actions (`.github/workflows/android.yml`) build `PiChat.apk` và phát hành tại `releases/latest/download/PiChat.apk`; trên trình duyệt Android hiện nút "Tải app Android".

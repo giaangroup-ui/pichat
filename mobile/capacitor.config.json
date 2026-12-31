@@ -1,0 +1,18 @@
+{
+  "appId": "com.giaangroup.pichat",
+  "appName": "PiChat",
+  "webDir": "../web/dist",
+  "server": {
+    "androidScheme": "https",
+    "hostname": "pichat.local"
+  },
+  "android": {
+    "backgroundColor": "#0444fc",
+    "allowMixedContent": false
+  },
+  "plugins": {
+    "PushNotifications": {
+      "presentationOptions": ["badge", "sound", "alert"]
+    }
+  }
+}

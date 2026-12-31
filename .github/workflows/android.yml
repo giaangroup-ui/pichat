@@ -1,0 +1,124 @@
+name: PiChat cho Android (APK)
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - 'web/**'
+      - 'mobile/**'
+      - '.github/workflows/android.yml'
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+concurrency:
+  group: android-apk
+  cancel-in-progress: true
+
+jobs:
+  build-android:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 20
+
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: 21
+
+      - name: Build web production bundle
+        working-directory: web
+        env:
+          VITE_SUPABASE_URL: ${{ secrets.VITE_SUPABASE_URL }}
+          VITE_SUPABASE_ANON_KEY: ${{ secrets.VITE_SUPABASE_ANON_KEY }}
+          VITE_TURN_URLS: ${{ secrets.VITE_TURN_URLS }}
+          VITE_TURN_USERNAME: ${{ secrets.VITE_TURN_USERNAME }}
+          VITE_TURN_CREDENTIAL: ${{ secrets.VITE_TURN_CREDENTIAL }}
+        run: |
+          npm ci
+          npm run build
+
+      - name: Capacitor sync Android
+        working-directory: mobile
+        run: |
+          npm ci
+          npx cap sync android
+
+      - name: Ghi google-services.json (nếu đã cấu hình secret Firebase)
+        working-directory: mobile/android/app
+        env:
+          GS_JSON: ${{ secrets.ANDROID_GOOGLE_SERVICES_JSON }}
+        run: |
+          if [ -n "$GS_JSON" ]; then
+            if echo "$GS_JSON" | grep -q '^{'; then
+              printf '%s' "$GS_JSON" > google-services.json
+            else
+              printf '%s' "$GS_JSON" | base64 -d > google-services.json
+            fi
+            echo "Đã nạp google-services.json cho FCM."
+          else
+            echo "Chưa có ANDROID_GOOGLE_SERVICES_JSON — build APK không kèm FCM (realtime vẫn chạy bình thường)."
+          fi
+
+      - name: Chuẩn bị keystore ký số (nếu có) và build APK
+        working-directory: mobile/android
+        env:
+          KS_B64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
+          KS_PASS: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
+          KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
+          KEY_PASS: ${{ secrets.ANDROID_KEY_PASSWORD }}
+        run: |
+          VER=$(node -p "require('../../web/package.json').version")
+          VCODE=$((GITHUB_RUN_NUMBER + 900))
+          export PICHAT_VERSION_NAME="$VER"
+          export PICHAT_VERSION_CODE="$VCODE"
+          chmod +x gradlew
+          if [ -n "$KS_B64" ] && [ -n "$KS_PASS" ] && [ -n "$KEY_ALIAS" ] && [ -n "$KEY_PASS" ]; then
+            printf '%s' "$KS_B64" | base64 -d > /tmp/pichat-release.jks
+            export PICHAT_KEYSTORE_PATH="/tmp/pichat-release.jks"
+            export PICHAT_KEYSTORE_PASSWORD="$KS_PASS"
+            export PICHAT_KEY_ALIAS="$KEY_ALIAS"
+            export PICHAT_KEY_PASSWORD="$KEY_PASS"
+            ./gradlew assembleRelease --no-daemon
+            cp app/build/outputs/apk/release/app-release.apk /tmp/PiChat.apk
+            echo "SIGNED_MODE=release" >> "$GITHUB_ENV"
+          else
+            ./gradlew assembleDebug --no-daemon
+            cp app/build/outputs/apk/debug/app-debug.apk /tmp/PiChat.apk
+            echo "SIGNED_MODE=debug" >> "$GITHUB_ENV"
+          fi
+          cp /tmp/PiChat.apk "/tmp/PiChat-$VER.apk"
+          echo "APP_VER=$VER" >> "$GITHUB_ENV"
+          ls -lh /tmp/PiChat.apk
+
+      - name: Upload APK artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: PiChat-Android-APK
+          path: /tmp/PiChat.apk
+
+      - name: Đăng lên GitHub Releases (kèm link cố định releases/latest/download/PiChat.apk)
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          TAG="v${APP_VER}"
+          # Giữ lại PiChat-Setup.exe từ bản Latest trước đó (nếu có) để không gãy link tải Windows
+          mkdir -p /tmp/prev-assets
+          gh release download --pattern "PiChat-Setup.exe" --dir /tmp/prev-assets --repo "$GITHUB_REPOSITORY" || true
+
+          NOTES="PiChat ${APP_VER} cho Android (ký: ${SIGNED_MODE}). Tải **PiChat.apk** để cài trực tiếp trên điện thoại Android (bật *Cài đặt ứng dụng không rõ nguồn gốc* nếu máy hỏi). App nạp giao diện cục bộ để mở nhanh; khi có bản mới, tải lại PiChat.apk để cập nhật đè không mất dữ liệu."
+          if gh release view "$TAG" --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
+            gh release upload "$TAG" /tmp/PiChat.apk "/tmp/PiChat-${APP_VER}.apk" --clobber --repo "$GITHUB_REPOSITORY"
+            gh release edit "$TAG" --latest --notes "$NOTES" --repo "$GITHUB_REPOSITORY"
+          else
+            gh release create "$TAG" /tmp/PiChat.apk "/tmp/PiChat-${APP_VER}.apk" --title "PiChat ${APP_VER}" --notes "$NOTES" --latest --repo "$GITHUB_REPOSITORY"
+          fi
+          if [ -f /tmp/prev-assets/PiChat-Setup.exe ]; then
+            gh release upload "$TAG" /tmp/prev-assets/PiChat-Setup.exe --clobber --repo "$GITHUB_REPOSITORY"
+          fi
+          gh release view "$TAG" --repo "$GITHUB_REPOSITORY" --json assets --jq '.assets[].name'

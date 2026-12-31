@@ -1,4 +1,4 @@
-// PiChat — gửi Web Push khi có tin nhắn mới / cuộc gọi đến.
+// PiChat — gửi Web Push (VAPID) và FCM HTTP v1 (Android native) khi có tin nhắn mới / cuộc gọi đến / cuộc gọi nhỡ.
 // Gọi bởi trigger Postgres (pg_net) với header x-pichat-secret, hoặc bởi người dùng đã đăng nhập (type 'test' → gửi thử tới thiết bị của chính họ).
 import webpush from 'npm:web-push@3.6.7';
 import { createClient } from 'jsr:@supabase/supabase-js@2';
@@ -11,7 +11,72 @@ const db = createClient(env('SUPABASE_URL'), env('SUPABASE_SERVICE_ROLE_KEY'), {
 const CORS = { 'Access-Control-Allow-Origin': '*', 'Access-Control-Allow-Headers': 'authorization, x-client-info, apikey, content-type', 'Access-Control-Allow-Methods': 'POST, OPTIONS' };
 const json = (b: unknown, status = 200) => new Response(JSON.stringify(b), { status, headers: { ...CORS, 'Content-Type': 'application/json' } });
 const DEF = { enabled: true, preview: true, sound: true, calls: true, groups: true };
-type Payload = { title: string; body: string; tag: string; url: string; kind: string; sound: boolean; conv?: string; callId?: string; level?: string };
+type Payload = {
+  title: string; body: string; tag: string; url: string; kind: string; sound: boolean;
+  conv?: string; callId?: string; level?: string; callerName?: string; callKind?: string;
+};
+
+// ── FCM HTTP v1 (OAuth2 JWT RS256 bằng Web Crypto, không cần thư viện ngoài) ──
+type FcmSa = { client_email: string; private_key: string; project_id: string };
+let fcmSaCache: FcmSa | null | undefined = undefined;
+let fcmKeyCache: CryptoKey | null = null;
+let fcmTokenCache: { token: string; exp: number } | null = null;
+
+function getFcmSa(): FcmSa | null {
+  if (fcmSaCache !== undefined) return fcmSaCache;
+  const raw = env('FIREBASE_SERVICE_ACCOUNT_JSON').trim();
+  if (!raw) { fcmSaCache = null; return null; }
+  try {
+    const parsed = JSON.parse(raw.startsWith('{') ? raw : atob(raw));
+    if (parsed?.client_email && parsed?.private_key && parsed?.project_id) {
+      fcmSaCache = { client_email: parsed.client_email, private_key: parsed.private_key, project_id: parsed.project_id };
+      return fcmSaCache;
+    }
+  } catch { /* bỏ qua nếu secret sai định dạng */ }
+  fcmSaCache = null;
+  return null;
+}
+
+const b64url = (input: Uint8Array | string) => {
+  const bytes = typeof input === 'string' ? new TextEncoder().encode(input) : input;
+  let bin = '';
+  for (let i = 0; i < bytes.length; i++) bin += String.fromCharCode(bytes[i]);
+  return btoa(bin).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
+};
+
+async function importPrivateKey(pem: string): Promise<CryptoKey> {
+  if (fcmKeyCache) return fcmKeyCache;
+  const body = pem.replace(/-----BEGIN [A-Z ]+-----/g, '').replace(/-----END [A-Z ]+-----/g, '').replace(/\s+/g, '');
+  const raw = Uint8Array.from(atob(body), (c) => c.charCodeAt(0));
+  fcmKeyCache = await crypto.subtle.importKey('pkcs8', raw.buffer, { name: 'RSASSA-PKCS1-v1_5', hash: 'SHA-256' }, false, ['sign']);
+  return fcmKeyCache;
+}
+
+async function getFcmAccessToken(sa: FcmSa): Promise<string> {
+  const now = Math.floor(Date.now() / 1000);
+  if (fcmTokenCache && fcmTokenCache.exp > now + 60) return fcmTokenCache.token;
+  const header = b64url(JSON.stringify({ alg: 'RS256', typ: 'JWT' }));
+  const claim = b64url(JSON.stringify({
+    iss: sa.client_email,
+    scope: 'https://www.googleapis.com/auth/firebase.messaging',
+    aud: 'https://oauth2.googleapis.com/token',
+    iat: now,
+    exp: now + 3600,
+  }));
+  const signingInput = `${header}.${claim}`;
+  const key = await importPrivateKey(sa.private_key);
+  const sig = new Uint8Array(await crypto.subtle.sign('RSASSA-PKCS1-v1_5', key, new TextEncoder().encode(signingInput)));
+  const assertion = `${signingInput}.${b64url(sig)}`;
+  const resp = await fetch('https://oauth2.googleapis.com/token', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
+    body: new URLSearchParams({ grant_type: 'urn:ietf:params:oauth:grant-type:jwt-bearer', assertion }),
+  });
+  const data = await resp.json();
+  if (!resp.ok || !data.access_token) throw new Error('FCM OAuth failed: ' + (data.error_description || data.error || resp.status));
+  fcmTokenCache = { token: data.access_token, exp: now + Number(data.expires_in || 3600) };
+  return data.access_token;
+}
 
 function snippet(m: any): string {
   switch (m.type) {
@@ -36,26 +101,96 @@ function snippet(m: any): string {
 }
 const cut = (s: string, n = 140) => (s.length > n ? s.slice(0, n - 1) + '…' : s);
 
-async function sendTo(userIds: string[], build: (uid: string) => Payload | null, ttl: number, urgency: 'high' | 'normal') {
-  const out = { recipients: 0, sent: 0, failed: 0, removed: 0, statuses: [] as number[], errors: [] as string[] };
-  if (!userIds.length) return out;
-  const { data: subs } = await db.from('push_subscriptions').select('id,user_id,endpoint,p256dh,auth,created_at,last_ok_at').in('user_id', userIds);
-  const jobs: Promise<void>[] = [];
+async function sendFcm(userIds: string[], build: (uid: string) => Payload | null, ttl: number) {
+  const sa = getFcmSa();
+  const out = { configured: !!sa, recipients: 0, sent: 0, failed: 0, removed: 0, statuses: [] as number[], errors: [] as string[] };
+  if (!sa || !userIds.length) return out;
+  const { data: toks } = await db.from('native_push_tokens').select('id,user_id,platform,token').in('user_id', userIds);
+  if (!toks?.length) return out;
+  let accessToken: string;
+  try { accessToken = await getFcmAccessToken(sa); }
+  catch (e: any) { out.failed = toks.length; out.errors.push(String(e?.message ?? e).slice(0, 140)); return out; }
+
+  const endpoint = `https://fcm.googleapis.com/v1/projects/${sa.project_id}/messages:send`;
   const seen = new Set<string>();
-  for (const s of subs ?? []) {
-    const p = build(s.user_id); if (!p) continue;
-    if (!seen.has(s.user_id)) { seen.add(s.user_id); out.recipients++; }
-    jobs.push(webpush.sendNotification({ endpoint: s.endpoint, keys: { p256dh: s.p256dh, auth: s.auth } }, JSON.stringify(p), { TTL: ttl, urgency, topic: p.tag.replace(/[^A-Za-z0-9_-]/g, '').slice(0, 32) })
-      .then(async (r: any) => { out.sent++; out.statuses.push(r?.statusCode ?? 0); await db.from('push_subscriptions').update({ last_ok_at: new Date().toISOString() }).eq('id', s.id); })
-      .catch(async (e: any) => {
-        const code = e?.statusCode;
-        // 410 = thiết bị đã huỷ đăng ký → xoá. 404 có thể xảy ra vài phút đầu sau khi đăng ký (FCM chưa đồng bộ) → chỉ xoá khi đăng ký đã cũ
-        const young = !s.last_ok_at && Date.now() - new Date(s.created_at).getTime() < 15 * 60e3;
-        if (code === 410 || (code === 404 && !young)) { out.removed++; await db.from('push_subscriptions').delete().eq('id', s.id); }
-        else { out.failed++; if (code) out.statuses.push(code); out.errors.push(`${code ?? ''} ${String(e?.body ?? e?.message ?? e).slice(0, 120)}`); }
-      }));
+  const jobs: Promise<void>[] = [];
+  for (const t of toks) {
+    const p = build(t.user_id); if (!p) continue;
+    if (!seen.has(t.user_id)) { seen.add(t.user_id); out.recipients++; }
+    // data-only ưu tiên cao: Android gọi thẳng PiChatMessagingService.onMessageReceived kể cả khi app đã đóng / máy khoá → mở full-screen call / chuông lặp
+    const data: Record<string, string> = {
+      kind: p.kind,
+      title: p.title,
+      body: p.body,
+      tag: p.tag,
+      url: p.url,
+      sound: p.sound ? '1' : '0',
+      level: p.level || 'yellow',
+      ts: String(Date.now()),
+    };
+    if (p.conv) data.conv = p.conv;
+    if (p.callId) data.callId = p.callId;
+    if (p.callerName) data.callerName = p.callerName;
+    if (p.callKind) data.callKind = p.callKind;
+
+    const fcmMsg: any = {
+      message: {
+        token: t.token,
+        data,
+        android: {
+          priority: 'HIGH',
+          ttl: `${Math.max(10, Math.min(ttl, 2419200))}s`,
+        },
+      },
+    };
+    jobs.push(fetch(endpoint, {
+      method: 'POST',
+      headers: { Authorization: 'Bearer ' + accessToken, 'Content-Type': 'application/json' },
+      body: JSON.stringify(fcmMsg),
+    }).then(async (r) => {
+      out.statuses.push(r.status);
+      if (r.ok) {
+        out.sent++;
+        await db.from('native_push_tokens').update({ last_ok_at: new Date().toISOString() }).eq('id', t.id);
+      } else {
+        const txt = await r.text();
+        const dead = r.status === 404 || /UNREGISTERED|INVALID_ARGUMENT|Requested entity was not found/i.test(txt);
+        if (dead) { out.removed++; await db.from('native_push_tokens').delete().eq('id', t.id); }
+        else { out.failed++; out.errors.push(`${r.status} ${txt.slice(0, 120)}`); }
+      }
+    }).catch((e: any) => { out.failed++; out.errors.push(String(e?.message ?? e).slice(0, 120)); }));
   }
   await Promise.all(jobs);
+  return out;
+}
+
+async function sendTo(userIds: string[], build: (uid: string) => Payload | null, ttl: number, urgency: 'high' | 'normal', nativeOnly = false) {
+  const out = { recipients: 0, sent: 0, failed: 0, removed: 0, statuses: [] as number[], errors: [] as string[], fcm: { configured: false, recipients: 0, sent: 0, failed: 0, removed: 0, statuses: [] as number[], errors: [] as string[] } };
+  if (!userIds.length) return out;
+  const fcmP = sendFcm(userIds, build, ttl);
+  if (!nativeOnly) {
+    const { data: subs } = await db.from('push_subscriptions').select('id,user_id,endpoint,p256dh,auth,created_at,last_ok_at').in('user_id', userIds);
+    const jobs: Promise<void>[] = [];
+    const seen = new Set<string>();
+    for (const s of subs ?? []) {
+      const p = build(s.user_id); if (!p) continue;
+      if (!seen.has(s.user_id)) { seen.add(s.user_id); out.recipients++; }
+      jobs.push(webpush.sendNotification({ endpoint: s.endpoint, keys: { p256dh: s.p256dh, auth: s.auth } }, JSON.stringify(p), { TTL: ttl, urgency, topic: p.tag.replace(/[^A-Za-z0-9_-]/g, '').slice(0, 32) })
+        .then(async (r: any) => { out.sent++; out.statuses.push(r?.statusCode ?? 0); await db.from('push_subscriptions').update({ last_ok_at: new Date().toISOString() }).eq('id', s.id); })
+        .catch(async (e: any) => {
+          const code = e?.statusCode;
+          const young = !s.last_ok_at && Date.now() - new Date(s.created_at).getTime() < 15 * 60e3;
+          if (code === 410 || (code === 404 && !young)) { out.removed++; await db.from('push_subscriptions').delete().eq('id', s.id); }
+          else { out.failed++; if (code) out.statuses.push(code); out.errors.push(`${code ?? ''} ${String(e?.body ?? e?.message ?? e).slice(0, 120)}`); }
+        }));
+    }
+    await Promise.all(jobs);
+  }
+  out.fcm = await fcmP;
+  if (out.fcm.sent > 0) {
+    out.sent += out.fcm.sent;
+    out.recipients = Math.max(out.recipients, out.fcm.recipients);
+  }
   return out;
 }
 
@@ -105,9 +240,10 @@ async function onCall(id: string) {
   if (!c || c.status !== 'ringing') return { skipped: 'not ringing' };
   const { data: caller } = await db.from('profiles').select('display_name').eq('id', c.caller_id).single();
   const set = await settingsOf([c.callee_id]);
+  const callerName = caller?.display_name ?? 'Ai đó';
   return sendTo([c.callee_id], (u) => (set(u).calls ? {
-    kind: 'call', conv: c.conversation_id, callId: c.id, tag: 'call-' + c.id, url: `./?call=${c.id}#/c/${c.conversation_id}`, sound: true, level: 'red',
-    title: `📞 ${caller?.display_name ?? 'Ai đó'} đang gọi ${kindVi(c.kind)}`, body: 'Chạm để mở PiChat và trả lời cuộc gọi',
+    kind: 'call', conv: c.conversation_id, callId: c.id, callerName, callKind: c.kind, tag: 'call-' + c.id, url: `./?call=${c.id}#/c/${c.conversation_id}`, sound: true, level: 'red',
+    title: `📞 ${callerName} đang gọi ${kindVi(c.kind)}`, body: 'Chạm để mở PiChat và trả lời cuộc gọi',
   } : null), 40, 'high');
 }
 
@@ -119,9 +255,19 @@ async function onMissed(id: string) {
   const set = await settingsOf([c.callee_id]);
   const at = new Date(c.created_at).toLocaleTimeString('vi-VN', { hour: '2-digit', minute: '2-digit', timeZone: 'Asia/Ho_Chi_Minh' });
   return sendTo([c.callee_id], (u) => (set(u).calls ? {
-    kind: 'missed', conv: c.conversation_id, callId: c.id, tag: 'call-' + c.id, url: `./?call=${c.id}#/c/${c.conversation_id}`, sound: true, level: 'red',
+    kind: 'missed', conv: c.conversation_id, callId: c.id, callerName: caller?.display_name ?? 'Ai đó', callKind: c.kind, tag: 'call-' + c.id, url: `./?call=${c.id}#/c/${c.conversation_id}`, sound: true, level: 'red',
     title: `Cuộc gọi nhỡ từ ${caller?.display_name ?? 'ai đó'}`, body: `Cuộc gọi ${kindVi(c.kind)} lúc ${at} (giờ Việt Nam) — chạm để mở trò chuyện`,
   } : null), 86400, 'high');
+}
+
+// cuộc gọi đã được nghe / từ chối / kết thúc trên thiết bị khác → chỉ gửi FCM data để app Android tắt chuông ngay (không gửi Web Push để tránh iOS hiện thông báo trống)
+async function onCallEnd(id: string) {
+  const { data: c } = await db.from('calls').select('id,conversation_id,callee_id,status').eq('id', id).maybeSingle();
+  if (!c || !['accepted', 'declined', 'ended'].includes(c.status)) return { skipped: 'not ended' };
+  return sendTo([c.callee_id], () => ({
+    kind: 'call_end', conv: c.conversation_id, callId: c.id, tag: 'call-' + c.id, url: `./#/c/${c.conversation_id}`, sound: false, level: 'green',
+    title: 'PiChat', body: '',
+  }), 30, 'high', true);
 }
 
 Deno.serve(async (req) => {
@@ -133,6 +279,7 @@ Deno.serve(async (req) => {
       if (body.type === 'message' && body.id) return json(await onMessage(body.id));
       if (body.type === 'call' && body.id) return json(await onCall(body.id));
       if (body.type === 'missed' && body.id) return json(await onMissed(body.id));
+      if (body.type === 'call_end' && body.id) return json(await onCallEnd(body.id));
       return json({ error: 'bad type' }, 400);
     }
     // người dùng đăng nhập: chỉ gửi thử tới thiết bị của chính mình

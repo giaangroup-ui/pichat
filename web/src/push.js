@@ -1,5 +1,6 @@
 // Web Push: bật/tắt nhận thông báo trên thiết bị này
 import { VAPID_PUBLIC_KEY } from './push-config.js';
+import { isNativeAndroid, nativePushState, enableNativePush, disableNativePush, refreshNativePush } from './native.js';
 
 const b64ToBytes = (s) => { const p = '='.repeat((4 - (s.length % 4)) % 4); const raw = atob((s + p).replace(/-/g, '+').replace(/_/g, '/')); return Uint8Array.from(raw, (c) => c.charCodeAt(0)); };
 export const isIOS = () => /iPad|iPhone|iPod/.test(navigator.userAgent) || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
@@ -18,12 +19,14 @@ export async function currentSub() {
 }
 /** trạng thái: 'on' | 'off' | 'denied' | 'ios-install' | 'unsupported' */
 export async function pushState() {
+  if (isNativeAndroid()) return nativePushState();
   if (isIOS() && !isStandalone()) return 'ios-install';
   if (!pushSupported()) return 'unsupported';
   if (Notification.permission === 'denied') return 'denied';
   return (await currentSub()) && Notification.permission === 'granted' ? 'on' : 'off';
 }
 export async function enablePush(api) {
+  if (isNativeAndroid()) return enableNativePush(api);
   if (isIOS() && !isStandalone()) throw new Error('Trên iPhone/iPad: bấm Chia sẻ → "Thêm vào MH chính", mở PiChat từ màn hình chính rồi bật thông báo.');
   if (!pushSupported()) throw new Error('Trình duyệt này không hỗ trợ thông báo đẩy.');
   const p = await Notification.requestPermission();
@@ -36,12 +39,14 @@ export async function enablePush(api) {
   return sub;
 }
 export async function disablePush(api) {
+  if (isNativeAndroid()) return disableNativePush(api);
   const sub = await currentSub(); if (!sub) return;
   try { await api.unregisterPush(sub.endpoint); } catch { /* bỏ qua */ }
   await sub.unsubscribe().catch(() => {});
 }
 /** gọi mỗi lần mở app: đã cho phép thông báo thì TỰ đăng ký lại (kể cả khi đăng ký cũ bị hệ điều hành xoá) và gắn vào tài khoản đang đăng nhập */
 export async function refreshPush(api) {
+  if (isNativeAndroid()) return refreshNativePush(api);
   if (!pushSupported() || (isIOS() && !isStandalone()) || permission() !== 'granted') return false;
   try {
     let sub = await currentSub();

@@ -19,6 +19,7 @@ import { presenceText, exactStamp } from './time.js';
 import { openAiSheet, renderAiChat } from './ai.js';
 import { shortcutPanel } from './ai-shortcut.js';
 import { isDesktop, sendStatus, sendNewMessage, initDesktop, showDownload, DOWNLOAD_URL } from './desktop.js';
+import { isNativeAndroid, showAndroidDownload, ANDROID_APK_URL, nativePushStatus, initNativeAndroid, openBatterySettings, openFullScreenIntentSettings, openNotificationSettings } from './native.js';
 
 const REACTS = ['❤️', '👍', '😆', '😮', '😭', '😡'];
 const MAX_UPLOAD = 50 * 1048576;
@@ -245,6 +246,10 @@ export function startApp(api, root, user) {
         h('p', { class: 'muted sm' }, 'Hiện trên biểu tượng tab trình duyệt (kèm số) và trong app. Biểu tượng app đã cài trên Windows/Android/iPhone do hệ điều hành tự tô màu huy hiệu, app không đổi màu được.')),
       h('label', { class: 'switch-row' }, h('span', { class: 'sw-txt' }, h('b', {}, 'Hiện chấm màu trạng thái')),
         h('input', { type: 'checkbox', class: 'switch', id: 'dot-toggle', checked: dotEnabled(), onchange: (e) => { setDotEnabled(e.target.checked); renderBadges(); renderList(); } })),
+      isNativeAndroid() ? h('div', { class: 'row wrap', id: 'android-perm-tools' },
+        h('button', { class: 'btn sm', id: 'android-battery-btn', onclick: () => openBatterySettings() }, 'Tắt tối ưu pin (nhận tin/gọi ngay)'),
+        h('button', { class: 'btn sm', id: 'android-fsi-btn', onclick: () => openFullScreenIntentSettings() }, 'Bật gọi toàn màn hình khi khoá máy'),
+        h('button', { class: 'btn sm', id: 'android-notif-btn', onclick: () => openNotificationSettings() }, 'Cài đặt thông báo Android')) : null,
       h('p', { class: 'muted sm' }, 'Tắt thông báo từng trò chuyện: chuột phải (hoặc nhấn giữ) vào trò chuyện → Tắt thông báo (1 giờ, 4 giờ, 8 giờ, đến khi mở lại).'));
     (async () => {
       const st = await pushState(); S.pushOn = st === 'on';
@@ -255,6 +260,7 @@ export function startApp(api, root, user) {
         btn('push-off', 'Tắt trên thiết bị này', '', async () => { await disablePush(api); S.pushOn = false; toast('Đã tắt thông báo trên thiết bị này'); })));
       else if (st === 'ios-install') dev.replaceChildren(line('📱 iPhone/iPad: để nhận thông báo khi đóng app, mở PiChat bằng Safari → bấm nút Chia sẻ → "Thêm vào MH chính", rồi mở PiChat từ màn hình chính và bật thông báo ở đây (cần iOS 16.4 trở lên).', 'warn'));
       else if (st === 'denied') dev.replaceChildren(line('🚫 Trình duyệt đang chặn thông báo của PiChat. Bấm biểu tượng ổ khoá cạnh địa chỉ trang (hoặc Cài đặt trang web) → Thông báo → Cho phép, rồi tải lại.', 'warn'));
+      else if (st === 'native-no-firebase') dev.replaceChildren(line('⚠️ App Android chưa gắn cấu hình Firebase (google-services.json) nên thông báo đẩy nền chưa bật. Tin nhắn & cuộc gọi khi mở app vẫn chạy realtime.', 'warn'));
       else if (st === 'unsupported') dev.replaceChildren(line('Trình duyệt này không hỗ trợ thông báo đẩy. Hãy dùng Chrome / Edge / Safari mới.', 'warn'));
       else dev.replaceChildren(line('Thiết bị này chưa bật thông báo đẩy — chưa nhận được tin khi đóng app.'),
         btn('push-on', 'Bật thông báo trên thiết bị này', 'primary', async () => { await enablePush(api); S.pushOn = true; toast('Đã bật thông báo trên thiết bị này'); }));
@@ -288,6 +294,15 @@ export function startApp(api, root, user) {
     if (soundMuted()) box.append(h('p', { class: 'sm notify-state warn' }, 'Đang tắt tiếng tạm thời từ khay hệ thống của app Windows.'));
     return box;
   }
+  function androidSection() {
+    if (isNativeAndroid()) return h('div', { class: 'set-sec', id: 'android-sec' }, h('h4', {}, 'PiChat cho Android'),
+      h('p', { class: 'muted sm' }, 'Bạn đang dùng ứng dụng PiChat Android native. Nếu có bản mới, tải file APK để cập nhật trực tiếp.'),
+      h('a', { class: 'btn sm', id: 'download-android-upd', href: ANDROID_APK_URL, rel: 'noopener' }, 'Tải bản APK mới nhất'));
+    if (!showAndroidDownload()) return null;
+    return h('div', { class: 'set-sec', id: 'android-sec' }, h('h4', {}, 'PiChat cho Android'),
+      h('p', { class: 'muted sm' }, 'Cài ứng dụng Android native để mở nhanh hơn, nhận thông báo tin nhắn và cuộc gọi đến toàn màn hình kể cả khi khoá máy.'),
+      h('a', { class: 'btn primary', id: 'download-android', href: ANDROID_APK_URL, rel: 'noopener', download: '' }, 'Tải app Android'));
+  }
   function desktopSection() {
     if (isDesktop()) return h('div', { class: 'set-sec', id: 'desktop-sec' }, h('h4', {}, 'PiChat cho Windows'),
       h('p', { class: 'muted sm' }, 'Bạn đang dùng app PiChat cho Windows. Biểu tượng ở góc phải thanh Taskbar nháy và kêu khi có tin; bấm X để thu xuống khay, chuột phải biểu tượng để Tắt tiếng 1 giờ / Thoát.'));
@@ -315,6 +330,7 @@ export function startApp(api, root, user) {
       presenceSection(),
       fxSection(),
       aiSection(),
+      androidSection(),
       desktopSection(),
       h('div', { class: 'set-sec', id: 'retention-note' }, h('h4', {}, 'Lưu trữ tệp'),
         h('p', { class: 'muted sm' }, `Ảnh, video, tệp và tin nhắn thoại trong trò chuyện được lưu ${keepDays} ngày, sau đó tự động xoá (tin nhắn chữ vẫn giữ). Cloud của tôi lưu vĩnh viễn.`)),
@@ -1760,13 +1776,18 @@ export function startApp(api, root, user) {
   // ── cuộc gọi: bắt kịp cuộc gọi đang đổ chuông + mở từ thông báo ──
   const CALL_WINDOW = 40000;
   async function checkRinging() { try { (await api.ringingCalls(CALL_WINDOW)).forEach((r) => calls.onCallRow(r)); } catch { /* bỏ qua */ } }
-  async function openFromCall(id) {
+  async function openFromCall(id, action = 'open') {
     closeCallNotice(id);
     let row; try { row = await api.getCall(id); } catch { /* bỏ qua */ }
     if (!row) return toast('Không tìm thấy cuộc gọi này');
     const mine = row.callee_id === S.me?.id;
     if (row.conversation_id && location.hash !== '#/c/' + row.conversation_id) location.hash = '#/c/' + row.conversation_id;
-    if (mine && row.status === 'ringing' && Date.now() - new Date(row.created_at) < CALL_WINDOW) return calls.onCallRow(row);
+    if (mine && row.status === 'ringing' && Date.now() - new Date(row.created_at) < CALL_WINDOW) {
+      await calls.onCallRow(row);
+      if (action === 'accept') setTimeout(() => calls.accept?.(), 150);
+      else if (action === 'decline') setTimeout(() => calls.decline?.(), 100);
+      return;
+    }
     const peer = await profileOf(mine ? row.caller_id : row.callee_id).catch(() => null);
     const name = peer?.display_name || 'ai đó';
     if (mine && ['ringing', 'missed', 'cancelled'].includes(row.status)) toast(`Cuộc gọi nhỡ từ ${name}`, { icon: '📞' });
@@ -1776,7 +1797,7 @@ export function startApp(api, root, user) {
   async function pushHint() {
     if (isDesktop() || document.getElementById('push-hint')) return;
     const st = await pushState();
-    if (st === 'on' || st === 'unsupported') return;
+    if (st === 'on' || st === 'unsupported' || st === 'native-no-firebase') return;
     if (Date.now() - (Number(localStorage.getItem('pichat-push-hint')) || 0) < 3 * 864e5) return;
     const close = () => { localStorage.setItem('pichat-push-hint', String(Date.now())); bar.remove(); };
     const msg = st === 'ios-install' ? '📱 Để nhận cuộc gọi và tin nhắn khi đóng app: bấm Chia sẻ trong Safari → "Thêm vào MH chính", rồi mở PiChat từ màn hình chính.'
@@ -1874,6 +1895,14 @@ export function startApp(api, root, user) {
       api.me().then((m) => { if (m) { S.me = m; cacheProfiles([m]); } }).catch(() => {});
     } else { S.me = await api.me(); cacheProfiles([S.me]); renderEmptyThread(); }
     initDesktop({ openConv: (id) => openConv(id), setMute: (until) => setMuteUntil(until) });
+    initNativeAndroid({
+      openConv: (id) => openConv(id),
+      onCallAction: ({ callId, conv, action }) => {
+        if (conv && location.hash !== '#/c/' + conv) location.hash = '#/c/' + conv;
+        if (callId) openFromCall(callId, action || 'open');
+      },
+      onUpdateAvailable: (ver) => toast(`PiChat đã có bản mới v${ver} — vào Cài đặt để tải APK`, { onClick: () => open(ANDROID_APK_URL, '_blank') }),
+    });
     setIncomingRing(() => { if (!S.notif.sound || soundMuted()) return 'off'; const id = getSoundPrefs().call; if (id === 'pichat') return null; if (id === 'off') return 'off'; playSound('call', { loop: true, force: true }); return { stop: stopSound }; });
     api.aiStatus().then((st) => { S.ai = st; syncAi(); if (location.hash === '#/ai') showAi(); }).catch(() => {});
     await Promise.all([loadConvs(convP), loadContacts(), loadNotify()]);

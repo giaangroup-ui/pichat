@@ -1,5 +1,7 @@
 /** PWA: service worker theo phiên bản, nút cài app, tự cập nhật âm thầm khi có bản mới. */
+import { isNativeAndroid } from './native.js';
 export function initPwa() {
+  if (isNativeAndroid()) return;
   const CUR = __APP_VERSION__;
   let deferred = null;
   addEventListener('beforeinstallprompt', (e) => { e.preventDefault(); deferred = e; window.__pichatInstall = async () => { deferred.prompt(); try { await deferred.userChoice; } catch {} deferred = null; window.__pichatInstall = null; document.getElementById('install-btn')?.setAttribute('hidden', ''); }; document.getElementById('install-btn')?.removeAttribute('hidden'); });

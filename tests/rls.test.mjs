@@ -519,3 +519,21 @@ test("Phím tắt AI (016): chỉ chủ tạo token, chỉ lưu hash, thu hồi 
   assert.equal((await take(h3)).reason, "forbidden", "gỡ khỏi allowlist → 403");
   await db.query("insert into pichat_ai_allow(user_id) values ($1)", [A]);
 });
+
+test("native push (019): chỉ chủ thấy/xoá token; đăng ký qua RPC, chuyển chủ khi đổi tài khoản; chặn ghi trực tiếp và platform lạ", async () => {
+  const tk = "fcm_token_android_demo_1234567890abcdef";
+  await as(db, A, "select register_native_push('android', $1, 'Pixel 8', '0.9.4')", [tk]);
+  assert.equal((await rows(A, "select token, platform from native_push_tokens")).length, 1);
+  assert.equal((await rows(B, "select * from native_push_tokens")).length, 0, "B không thấy token của A");
+  await rejects(as(db, B, "insert into native_push_tokens(user_id, platform, token) values ($1, 'android', 'fcm_fake_token_123456789012345')", [A]), DENY);
+  await as(db, B, "delete from native_push_tokens where token=$1", [tk]);
+  assert.equal((await rows(A, "select * from native_push_tokens")).length, 1, "B không xoá được token của A");
+  await rejects(as(db, A, "select register_native_push('windows', $1)", [tk]), /invalid platform/i);
+  await rejects(as(db, A, "select register_native_push('android', 'short')"), /invalid token/i);
+  await as(db, B, "select register_native_push('android', $1, 'Pixel 8', '0.9.4')", [tk]);
+  assert.equal((await rows(A, "select * from native_push_tokens")).length, 0);
+  assert.equal((await rows(B, "select token from native_push_tokens"))[0].token, tk);
+  await as(db, B, "delete from native_push_tokens where token=$1", [tk]);
+  assert.equal((await rows(B, "select * from native_push_tokens")).length, 0);
+  await rejects(as(db, null, "select register_native_push('android', $1)", [tk]), /not signed in|permission denied/i);
+});

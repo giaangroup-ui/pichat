@@ -252,6 +252,8 @@ export async function createDemoBackend() {
     // ── kiểu Zalo (006) ──
     async registerPush(sub) { localStorage.setItem('pichat-demo-push:' + uid, JSON.stringify(sub)); },
     async unregisterPush() { localStorage.removeItem('pichat-demo-push:' + uid); },
+    async registerNativePush(sub) { localStorage.setItem('pichat-demo-native-push:' + uid, JSON.stringify(sub)); },
+    async unregisterNativePush() { localStorage.removeItem('pichat-demo-native-push:' + uid); },
     async pushDevices() { const x = localStorage.getItem('pichat-demo-push:' + uid); return x ? [JSON.parse(x)] : []; },
     async getNotifySettings() { let r = {}; try { r = JSON.parse(localStorage.getItem('pichat-demo-notif:' + uid) || '{}'); } catch {} return { enabled: true, preview: true, sound: true, calls: true, groups: true, ...r }; },
     async setNotifySettings(patch) { const cur = await api.getNotifySettings(); localStorage.setItem('pichat-demo-notif:' + uid, JSON.stringify({ ...cur, ...patch })); },

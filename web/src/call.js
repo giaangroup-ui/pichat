@@ -3,6 +3,7 @@ import { h, avatar, fmtDur, toast } from './util.js';
 import { ic } from './icons.js';
 import { startRing, stopRing, endTone } from './sound.js';
 import { isDesktop, sendNewMessage } from './desktop.js';
+import { stopNativeRinging } from './native.js';
 import { showCallNotice, closeCallNotice } from './push.js';
 
 const RING_TIMEOUT = 40000;
@@ -191,7 +192,7 @@ export function createCallManager(api, { profileOf, onLog }) {
 
   async function accept() {
     if (!cur || cur.role !== 'callee' || cur.state !== 'ringing') return;
-    stopRing(); clearTimeout(cur.ringTimeout); closeCallNotice(cur.call.id); setState('connecting');
+    stopRing(); clearTimeout(cur.ringTimeout); closeCallNotice(cur.call.id); stopNativeRinging(cur.call.id); setState('connecting');
     try { cur.local = await getMedia(cur.kind); } catch {
       try { cur.local = await getMedia('voice'); } catch { toast('Không truy cập được micro'); return decline(); }
     }
@@ -227,7 +228,7 @@ export function createCallManager(api, { profileOf, onLog }) {
     qa.history.push({ role: c.role, status, duration, kind: c.kind });
     const msg = { ended: `Kết thúc · ${fmtDur(duration)}`, declined: c.role === 'caller' ? 'Người nhận bận' : 'Đã từ chối', missed: c.role === 'caller' ? 'Không trả lời' : 'Cuộc gọi nhỡ', cancelled: 'Đã huỷ' }[status] || 'Đã kết thúc';
     ui.status.textContent = msg; ui.root.dataset.state = 'ended'; setQa({ state: 'ended' });
-    stopRing(); endTone(); if (c.call) closeCallNotice(c.call.id);
+    stopRing(); endTone(); if (c.call) { closeCallNotice(c.call.id); stopNativeRinging(c.call.id); }
     setTimeout(cleanup, 1200, c);
   }
   function cleanup(c = cur) {
@@ -246,8 +247,8 @@ export function createCallManager(api, { profileOf, onLog }) {
       if (['declined', 'missed', 'cancelled', 'ended'].includes(row.status) && !cur.finishing) finish(row.status, false);
       return;
     }
-    if (row.status === 'ringing') incoming(row);
+    if (row.status === 'ringing') return incoming(row);
   }
 
-  return { start, onCallRow, get active() { return !!cur; }, hangup };
+  return { start, onCallRow, accept, decline, get active() { return !!cur; }, hangup };
 }
