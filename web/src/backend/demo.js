@@ -138,6 +138,9 @@ export async function createDemoBackend() {
     mode: 'demo',
     demoUsers: U,
     on: ev.on,
+    ensureRealtime: async () => true,
+    realtimeHealthy: () => true,
+    async messagesSince(conv, since) { const s = load(); if (!isMember(s, conv)) return []; return s.messages.filter((m) => m.conversation_id === conv && visible(s, m) && (!since || m.created_at > since)).slice(-200); },
     // QA: ?turn=host:port → TURN/TCP cục bộ (coturn) để kiểm thử khi trình duyệt chặn UDP trực tiếp
     iceServers: () => { const t = params.get('turn') || sessionStorage.getItem('pichat-demo-turn'); if (t) sessionStorage.setItem('pichat-demo-turn', t); return t ? [{ urls: [`turn:${t}?transport=tcp`, `turn:${t}?transport=udp`], username: 'qa', credential: 'qa' }] : []; },
     async init() { announce(); return uid ? { id: uid } : null; },

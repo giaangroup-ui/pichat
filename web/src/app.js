@@ -58,6 +58,15 @@ export function startApp(api, root, user) {
 
   let convTimer;
   const BOOT = 'pichat-boot-v1';
+  // bộ nhớ đệm tin nhắn của các hội thoại đã mở: mở lại app / quay lại từ nền thì hiện ngay từ cache, rồi tải bù tin mới
+  const MSGCACHE = 'pichat-msgs-v1';
+  let msgCacheTimer;
+  const readMsgCache = () => { try { const b = JSON.parse(localStorage.getItem(MSGCACHE) || 'null'); return b && b.uid === user?.id && b.msgs && typeof b.msgs === 'object' ? b.msgs : null; } catch { return null; } };
+  const saveMsgCache = () => { clearTimeout(msgCacheTimer); msgCacheTimer = setTimeout(() => { try {
+    const ids = [...new Set([S.active, ...S.convs.map((c) => c.id)].filter((id) => id && S.msgs.has(id)))].slice(0, 12);
+    const msgs = {}; for (const id of ids) msgs[id] = (S.msgs.get(id) || []).filter((m) => !m._pending).slice(-40);
+    localStorage.setItem(MSGCACHE, JSON.stringify({ uid: S.me.id, msgs }));
+  } catch { /* hết chỗ lưu: bỏ qua */ } }, 800); };
   const readBoot = () => { try { const b = JSON.parse(localStorage.getItem(BOOT) || 'null'); return b && b.uid === user?.id && b.me && Array.isArray(b.convs) ? b : null; } catch { return null; } };
   let bootTimer;
   const saveBoot = () => { clearTimeout(bootTimer); bootTimer = setTimeout(() => { try { localStorage.setItem(BOOT, JSON.stringify({ uid: S.me.id, me: S.me, convs: S.convs.filter((c) => !c.hidden).slice(0, 40).map((c) => ({ ...c, last_message: c.last_message && !c.last_message._pending ? c.last_message : null })) })); } catch {} }, 1500); };
@@ -755,7 +764,7 @@ export function startApp(api, root, user) {
     const restP = Promise.all([api.reads(id), api.pinnedMessages(id).catch(() => []), api.starredIds(id).catch(() => [])]);
     const msgs = await api.listMessages(id);
     if (S.active !== id) return;
-    S.msgs.set(id, msgs); if (!S.reads.has(id)) S.reads.set(id, []); if (!S.pinned.has(id)) S.pinned.set(id, []); if (!S.starred.has(id)) S.starred.set(id, new Set());
+    S.msgs.set(id, msgs); S.cachedMsgs?.delete(id); saveMsgCache(); if (!S.reads.has(id)) S.reads.set(id, []); if (!S.pinned.has(id)) S.pinned.set(id, []); if (!S.starred.has(id)) S.starred.set(id, new Set());
     renderMessages(true);
     const [reads, pinned, starred] = await restP;
     if (S.active !== id) return;
@@ -1704,7 +1713,7 @@ export function startApp(api, root, user) {
         if (!isDesktop() && document.hidden && !S.pushOn && 'Notification' in window && Notification.permission === 'granted') { try { const hot = tagged || m.meta?.priority === 'urgent'; const t0 = S.notif.preview ? convTitle(c) : 'PiChat'; new Notification(hot ? '🔴 Gấp: ' + t0 : t0, { body: S.notif.preview ? `${nameOf(m.sender_id)}: ${snippet(m)}` : 'Bạn có tin nhắn mới', tag: 'c-' + c.id, silent: !S.notif.sound, icon: `icons/icon-192-${hot ? 'red' : 'yellow'}.png`, badge: 'icons/badge-mono.png', requireInteraction: hot }); } catch {} }
       }
     }
-    queueChrome();
+    queueChrome(); saveMsgCache();
   }
   function onMessageUpdate(m) {
     const list = S.msgs.get(m.conversation_id);
@@ -1790,7 +1799,63 @@ export function startApp(api, root, user) {
   addEventListener('hashchange', route);
   // bàn phím ảo mở/đóng làm đổi chiều cao: nếu đang xem cuối cuộc trò chuyện thì giữ nguyên ở cuối
   addEventListener('pichat:viewport', (e) => { if (!T.list?.isConnected) return; const { h: nh, prev } = e.detail || {}; const gap = T.list.scrollHeight - T.list.scrollTop - T.list.clientHeight; if (gap <= Math.max(0, (prev || 0) - (nh || 0)) + 120) { scrollBottom(); requestAnimationFrame(scrollBottom); } });
-  const onVis = () => { if (document.visibilityState === 'visible') { markSeen(); reloadConvs(); checkRinging(); if (fxPending.size) { const l = [...fxPending.values()]; fxPending.clear(); l.slice(0, -1).forEach((x) => markPlayed(x.id)); playFx(l.at(-1)); } } };
+  // ── đồng bộ lại khi quay lại app / có mạng lại / realtime nối lại ──
+  // Realtime không phát lại tin đã lỡ trong lúc mất kết nối → phải tự tải bù theo created_at.
+  let syncing = null, syncAgain = false, lastSync = 0;
+  async function catchUpConv(id) {
+    const list = S.msgs.get(id);
+    if (!list) return;
+    const real = list.filter((m) => !m._pending);
+    const since = real.length ? real.reduce((a, m) => (m.created_at > a ? m.created_at : a), real[0].created_at) : null;
+    const [newer, latest] = await Promise.all([since ? api.messagesSince(id, since) : api.listMessages(id), api.listMessages(id)]);
+    const cur = S.msgs.get(id); if (!cur) return;
+    const byId = new Map(cur.map((m) => [m.id, m]));
+    let added = 0, changed = false;
+    for (const m of latest) { const old = byId.get(m.id); if (old && (old.recalled_at !== m.recalled_at || old.pinned_at !== m.pinned_at || old.body !== m.body || old.attachment_expired_at !== m.attachment_expired_at)) { Object.assign(old, m); changed = true; } }
+    for (const m of newer) {
+      if (byId.has(m.id)) continue;
+      if (m.sender_id === S.me.id) { const lo = cur.find((x) => sameOut(x, m)); if (lo) { settleLocal(lo, m); continue; } }
+      cur.push(m); byId.set(m.id, m); added++;
+      const c = convById(id);
+      if (c && (!c.last_message || m.created_at >= (c.last_message_at || ''))) { c.last_message = { ...m, file_name: m.attachment?.name, file_mime: m.attachment?.mime, file_duration: m.attachment?.duration }; c.last_message_at = m.created_at; }
+    }
+    if (added || changed) {
+      cur.sort((a, b) => a.created_at.localeCompare(b.created_at));
+      if (S.active === id) renderMessages(true);
+      sortConvs(); queueChrome(); saveMsgCache();
+    }
+    return added;
+  }
+  function resync(reason) {
+    if (syncing) { syncAgain = true; return syncing; }
+    syncing = (async () => {
+      try {
+        if (navigator.onLine === false) return;
+        // tải bù tin ngay, không chờ nối lại realtime xong
+        const jobs = [Promise.resolve(api.ensureRealtime?.()).catch(() => {}), loadConvs().catch(() => {}), checkRinging()];
+        const ids = new Set([S.active, ...(S.cachedMsgs || [])].filter((id) => id && S.msgs.has(id)));
+        for (const id of ids) jobs.push(catchUpConv(id).catch(() => {}));
+        await Promise.all(jobs);
+        S.cachedMsgs?.clear();
+        lastSync = Date.now();
+      } finally { syncing = null; if (syncAgain) { syncAgain = false; setTimeout(() => resync('again'), 300); } }
+    })();
+    return syncing;
+  }
+  const onResume = () => { if (document.visibilityState === 'visible') resync('resume'); };
+  window.addEventListener('focus', onResume);
+  window.addEventListener('pageshow', onResume);
+  window.addEventListener('online', () => resync('online'));
+  navigator.serviceWorker?.addEventListener('message', (e) => { if (e.data?.type === 'push') resync('push'); });
+  api.on('resync', () => resync('rejoined'));
+  // dự phòng: khi đang mở mà realtime không khoẻ thì cứ 5 giây tải bù một lần; khoẻ thì vẫn đối chiếu mỗi 30 giây
+  const syncTimer = setInterval(() => {
+    if (document.visibilityState !== 'visible' || navigator.onLine === false) return;
+    const healthy = api.realtimeHealthy ? api.realtimeHealthy() : true;
+    if (!healthy || Date.now() - lastSync > 30000) resync(healthy ? 'periodic' : 'fallback');
+  }, 5000);
+
+  const onVis = () => { if (document.visibilityState === 'visible') { markSeen(); resync('visible'); checkRinging(); if (fxPending.size) { const l = [...fxPending.values()]; fxPending.clear(); l.slice(0, -1).forEach((x) => markPlayed(x.id)); playFx(l.at(-1)); } } };
   document.addEventListener('visibilitychange', onVis);
   const onDocClick = (e) => { if (T.panel && !T.panel.hidden && !e.target.closest('.sticker-panel, .tool-sticker, .emoji-btn, .panel-btn')) T.panel.hidden = true; };
   document.addEventListener('pointerdown', onDocClick);
@@ -1800,6 +1865,8 @@ export function startApp(api, root, user) {
   (async () => {
     const boot = readBoot();
     const convP = api.listConversations(); convP.catch(() => {}); // tải danh sách song song với hồ sơ (bớt 1 vòng chờ mạng)
+    const mc = readMsgCache();
+    if (mc) for (const [id, l] of Object.entries(mc)) if (Array.isArray(l) && l.length && !S.msgs.has(id)) { S.msgs.set(id, l); S.cachedMsgs = (S.cachedMsgs || new Set()).add(id); }
     if (boot) {
       // mở nhanh: vẽ ngay danh sách hội thoại đã lưu lần trước, rồi tải mới ngầm bên dưới
       S.me = boot.me; cacheProfiles([S.me]); S.convs = boot.convs; S.convs.forEach((c) => cacheProfiles(c.members || []));
@@ -1819,7 +1886,7 @@ export function startApp(api, root, user) {
     document.body.classList.add('ready');
   })().catch((e) => toast('Lỗi tải dữ liệu: ' + e.message));
 
-  return { destroy() { unsub.forEach((f) => f()); clearInterval(clock); clearInterval(remTimer); removeEventListener('hashchange', route); document.removeEventListener('visibilitychange', onVis); document.removeEventListener('pointerdown', onDocClick); S.typingCh?.close(); calls.hangup(); document.body.classList.remove('in-thread', 'ready'); } };
+  return { destroy() { unsub.forEach((f) => f()); clearInterval(clock); clearInterval(remTimer); clearInterval(syncTimer); removeEventListener('hashchange', route); document.removeEventListener('visibilitychange', onVis); document.removeEventListener('pointerdown', onDocClick); S.typingCh?.close(); calls.hangup(); document.body.classList.remove('in-thread', 'ready'); } };
 }
 
 // ───────────────────────── ảnh ─────────────────────────

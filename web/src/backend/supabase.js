@@ -21,6 +21,7 @@ export async function createSupabaseBackend() {
   const ev = emitter();
   let user = null;
   let dbChan = null, onlineChan = null, seenTimer = null;
+  let dbStatus = 'INIT', rejoining = null;
   const urlCache = new Map();
   const ok = ({ data, error }) => { if (error) throw new Error(error.message); return data; };
 
@@ -84,8 +85,8 @@ export async function createSupabaseBackend() {
   window.addEventListener('pageshow', () => touchSeen());
   window.addEventListener('pagehide', () => touchSeen(true));
 
-  async function startRealtime() {
-    await sb.realtime.setAuth();
+  function openDbChannel() {
+    dbStatus = 'INIT';
     dbChan = sb.channel('db-' + user.id)
       .on('postgres_changes', { event: 'INSERT', schema: 'public', table: 'messages' }, (p) => ev.emit('message', p.new))
       .on('postgres_changes', { event: 'UPDATE', schema: 'public', table: 'messages' }, (p) => ev.emit('message:update', p.new))
@@ -97,13 +98,48 @@ export async function createSupabaseBackend() {
       .on('postgres_changes', { event: '*', schema: 'public', table: 'message_reactions' }, (p) => p.new?.message_id && ev.emit('reaction', p.new))
       .on('postgres_changes', { event: '*', schema: 'public', table: 'conversation_prefs' }, () => ev.emit('conversations'))
       .on('postgres_changes', { event: '*', schema: 'public', table: 'poll_votes' }, (p) => p.new?.message_id && ev.emit('pollvote', p.new))
-      .subscribe();
+      .subscribe((st) => {
+        const was = dbStatus; dbStatus = st;
+        // nối lại sau khi rớt (mạng chập chờn, máy khoá, app chạy nền) → báo app tải bù tin bị lỡ
+        if (st === 'SUBSCRIBED' && was && was !== 'SUBSCRIBED' && was !== 'INIT') ev.emit('resync', 'rejoined');
+      });
+  }
+  async function startRealtime() {
+    await sb.realtime.setAuth();
+    openDbChannel();
     onlineChan = sb.channel('online', { config: { private: true, presence: { key: user.id } } });
     onlineChan.on('presence', { event: 'sync' }, () => ev.emit('presence', new Set(Object.keys(onlineChan.presenceState()))))
       .subscribe((s) => { if (s === 'SUBSCRIBED') onlineChan.track({ at: Date.now() }); });
     touchSeen();
     seenTimer = setInterval(() => { if (document.visibilityState === 'visible') touchSeen(); }, 60000);
   }
+  // Đảm bảo kênh realtime còn sống: socket chết / kênh lỗi → nối lại ngay (không chờ backoff), kênh đã đóng → tạo lại.
+  async function ensureRealtime(force) {
+    if (!user) return false;
+    if (rejoining) return rejoining;
+    rejoining = (async () => {
+      try {
+        const sockOk = sb.realtime.isConnected();
+        const st = dbChan?.state;
+        if (!sockOk || force) {
+          try { await sb.realtime.disconnect(); } catch { /* bỏ qua */ }
+          try { sb.realtime.connect(); } catch { /* bỏ qua */ }
+        }
+        if (!dbChan || st === 'closed' || st === 'errored') {
+          if (dbChan) { try { await sb.removeChannel(dbChan); } catch { /* bỏ qua */ } }
+          dbChan = null;
+          await sb.realtime.setAuth();
+          openDbChannel();
+        } else if ((!sockOk || force) && st !== 'joined') {
+          try { dbChan.subscribe(); } catch { /* bỏ qua */ }
+        }
+        return true;
+      } finally { rejoining = null; }
+    })();
+    return rejoining;
+  }
+  function realtimeHealthy() { return !!dbChan && dbChan.state === 'joined' && sb.realtime.isConnected(); }
+
   function stopRealtime() {
     clearInterval(seenTimer);
     sb.removeAllChannels();
@@ -199,6 +235,16 @@ export async function createSupabaseBackend() {
     async addMembers(conv, ids) { return ok(await sb.rpc('add_group_members', { conv, member_ids: ids })); },
     async leaveGroup(conv) { ok(await sb.from('conversation_members').delete().eq('conversation_id', conv).eq('user_id', user.id)); },
 
+    ensureRealtime: (force) => ensureRealtime(force),
+    realtimeHealthy: () => realtimeHealthy(),
+    // tin mới hơn mốc created_at (tải bù tin bị lỡ khi mất kết nối realtime)
+    async messagesSince(conv, since) {
+      let q = sb.from('messages').select('*').eq('conversation_id', conv).order('created_at', { ascending: true }).limit(200);
+      if (since) q = q.gt('created_at', since);
+      else q = q.order('created_at', { ascending: false });
+      const rows = ok(await q);
+      return since ? rows : rows.reverse();
+    },
     async listMessages(conv, before) {
       let q = sb.from('messages').select('*').eq('conversation_id', conv).order('created_at', { ascending: false }).limit(60);
       if (before) q = q.lt('created_at', before);
