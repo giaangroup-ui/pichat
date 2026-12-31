@@ -7,8 +7,8 @@ android {
         applicationId "com.giaangroup.pichat"
         minSdkVersion rootProject.ext.minSdkVersion
         targetSdkVersion rootProject.ext.targetSdkVersion
-        versionCode (System.getenv("PICHAT_VERSION_CODE") ?: "904").toInteger()
-        versionName (System.getenv("PICHAT_VERSION_NAME") ?: "0.9.4")
+        versionCode Integer.parseInt(System.getenv("PICHAT_VERSION_CODE") ?: "904")
+        versionName System.getenv("PICHAT_VERSION_NAME") ?: "0.9.4"
         testInstrumentationRunner "androidx.test.runner.AndroidJUnitRunner"
         aaptOptions {
             ignoreAssetsPattern '!.svn:!.git:!.ds_store:!*.scc:.*:!CVS:!thumbs.db:!picasa.ini:!*~'
