@@ -624,3 +624,5 @@ button, a, .icon-btn { touch-action: manipulation; }
 /* ───── v0.9.2 nhắc bật thông báo / cuộc gọi ───── */
 .push-hint { position: fixed; left: 10px; right: 10px; bottom: calc(10px + env(safe-area-inset-bottom)); z-index: 60; background: #102a52; color: #fff; border-radius: 14px; padding: 12px 14px; font-size: 13.5px; line-height: 1.45; display: flex; flex-wrap: wrap; gap: 8px; align-items: center; justify-content: flex-end; box-shadow: 0 10px 30px #0005; max-width: 520px; margin: 0 auto; }
 .push-hint span { flex: 1 1 100%; }
+
+a.btn { text-decoration: none; }

@@ -329,9 +329,7 @@ export function startApp(api, root, user) {
       notifySection(draw),
       presenceSection(),
       fxSection(),
-      aiSection(),
-      androidSection(),
-      desktopSection(),
+      ...[aiSection(), androidSection(), desktopSection()].filter(Boolean),
       h('div', { class: 'set-sec', id: 'retention-note' }, h('h4', {}, 'Lưu trữ tệp'),
         h('p', { class: 'muted sm' }, `Ảnh, video, tệp và tin nhắn thoại trong trò chuyện được lưu ${keepDays} ngày, sau đó tự động xoá (tin nhắn chữ vẫn giữ). Cloud của tôi lưu vĩnh viễn.`)),
       h('p', { class: 'muted sm center' }, `PiChat · phiên bản ${__APP_VERSION__}`));
