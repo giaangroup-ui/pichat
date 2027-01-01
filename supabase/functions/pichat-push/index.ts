@@ -18,23 +18,45 @@ type Payload = {
 
 // ── FCM HTTP v1 (OAuth2 JWT RS256 bằng Web Crypto, không cần thư viện ngoài) ──
 type FcmSa = { client_email: string; private_key: string; project_id: string };
-let fcmSaCache: FcmSa | null | undefined = undefined;
+let fcmSaCache: FcmSa | null = null;
 let fcmKeyCache: CryptoKey | null = null;
 let fcmTokenCache: { token: string; exp: number } | null = null;
 
-function getFcmSa(): FcmSa | null {
-  if (fcmSaCache !== undefined) return fcmSaCache;
-  const raw = env('FIREBASE_SERVICE_ACCOUNT_JSON').trim();
-  if (!raw) { fcmSaCache = null; return null; }
+let fcmSaLoading: Promise<FcmSa | null> | null = null;
+
+function parseFcmSa(raw: string): FcmSa | null {
+  if (!raw) return null;
   try {
     const parsed = JSON.parse(raw.startsWith('{') ? raw : atob(raw));
     if (parsed?.client_email && parsed?.private_key && parsed?.project_id) {
-      fcmSaCache = { client_email: parsed.client_email, private_key: parsed.private_key, project_id: parsed.project_id };
-      return fcmSaCache;
+      return { client_email: parsed.client_email, private_key: parsed.private_key, project_id: parsed.project_id };
     }
-  } catch { /* bỏ qua nếu secret sai định dạng */ }
-  fcmSaCache = null;
+  } catch {
+    console.error('FCM: cấu hình Firebase không hợp lệ.');
+  }
   return null;
+}
+
+async function loadFcmSa(): Promise<FcmSa | null> {
+  const fromEnv = env('FIREBASE_SERVICE_ACCOUNT_JSON').trim();
+  if (fromEnv) return parseFcmSa(fromEnv);
+  const { data, error } = await db.rpc('pichat_get_firebase_secret');
+  if (error) {
+    console.error('FCM: không đọc được cấu hình Firebase từ kho riêng tư.', error.code ?? '');
+    return null;
+  }
+  return parseFcmSa(typeof data === 'string' ? data.trim() : '');
+}
+
+async function getFcmSa(): Promise<FcmSa | null> {
+  if (fcmSaCache) return fcmSaCache;
+  if (!fcmSaLoading) {
+    fcmSaLoading = loadFcmSa().then((sa) => {
+      if (sa) fcmSaCache = sa;
+      return sa;
+    }).finally(() => { fcmSaLoading = null; });
+  }
+  return fcmSaLoading;
 }
 
 const b64url = (input: Uint8Array | string) => {
@@ -102,7 +124,7 @@ function snippet(m: any): string {
 const cut = (s: string, n = 140) => (s.length > n ? s.slice(0, n - 1) + '…' : s);
 
 async function sendFcm(userIds: string[], build: (uid: string) => Payload | null, ttl: number) {
-  const sa = getFcmSa();
+  const sa = await getFcmSa();
   const out = { configured: !!sa, recipients: 0, sent: 0, failed: 0, removed: 0, statuses: [] as number[], errors: [] as string[] };
   if (!sa || !userIds.length) return out;
   const { data: toks } = await db.from('native_push_tokens').select('id,user_id,platform,token').in('user_id', userIds);
