@@ -84,8 +84,9 @@ jobs:
             export PICHAT_KEYSTORE_PASSWORD="$KS_PASS"
             export PICHAT_KEY_ALIAS="$KEY_ALIAS"
             export PICHAT_KEY_PASSWORD="$KEY_PASS"
-            ./gradlew assembleRelease --no-daemon
+            ./gradlew assembleRelease assembleReleaseAndroidTest -PpichatTestRelease=true --no-daemon
             cp app/build/outputs/apk/release/app-release.apk /tmp/PiChat.apk
+            cp app/build/outputs/apk/androidTest/release/app-release-androidTest.apk /tmp/PiChat-androidTest.apk
             echo "SIGNED_MODE=release" >> "$GITHUB_ENV"
           else
             ./gradlew assembleDebug --no-daemon
@@ -100,7 +101,9 @@ jobs:
         uses: actions/upload-artifact@v4
         with:
           name: PiChat-Android-APK
-          path: /tmp/PiChat.apk
+          path: |
+            /tmp/PiChat.apk
+            /tmp/PiChat-androidTest.apk
 
       - name: Đăng lên GitHub Releases (kèm link cố định releases/latest/download/PiChat.apk)
         env:

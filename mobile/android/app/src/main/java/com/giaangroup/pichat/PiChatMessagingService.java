@@ -1,6 +1,7 @@
 package com.giaangroup.pichat;
 
 import android.content.SharedPreferences;
+import android.util.Log;
 import androidx.annotation.NonNull;
 import com.google.firebase.messaging.FirebaseMessagingService;
 import com.google.firebase.messaging.RemoteMessage;
@@ -32,6 +33,7 @@ public class PiChatMessagingService extends FirebaseMessagingService {
             return;
         }
         String kind = d.get("kind");
+        Log.i("PiChatFCM", "onMessageReceived kind=" + kind + " callId=" + d.get("callId"));
         if ("call".equals(kind)) {
             String callId = d.get("callId");
             String conv = d.get("conv");

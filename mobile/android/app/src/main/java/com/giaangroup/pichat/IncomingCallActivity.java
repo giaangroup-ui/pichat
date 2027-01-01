@@ -10,6 +10,7 @@ import android.graphics.Typeface;
 import android.graphics.drawable.GradientDrawable;
 import android.os.Build;
 import android.os.Bundle;
+import android.util.Log;
 import android.view.Gravity;
 import android.view.WindowManager;
 import android.widget.Button;
@@ -111,6 +112,7 @@ public class IncomingCallActivity extends AppCompatActivity {
 
         root.addView(btnRow);
         setContentView(root);
+        Log.i("PiChatCall", "IncomingCallActivity shown callId=" + callId + " caller=" + callerName);
 
         ContextCompat.registerReceiver(this, dismissReceiver, new IntentFilter(CallRingService.ACTION_DISMISS_UI), ContextCompat.RECEIVER_NOT_EXPORTED);
     }

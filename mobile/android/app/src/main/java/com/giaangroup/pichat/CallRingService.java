@@ -16,6 +16,7 @@ import android.os.Looper;
 import android.os.VibrationEffect;
 import android.os.Vibrator;
 import android.os.VibratorManager;
+import android.util.Log;
 
 public class CallRingService extends Service {
     public static final String ACTION_START = "com.giaangroup.pichat.CALL_RING_START";
@@ -76,6 +77,7 @@ public class CallRingService extends Service {
         } else {
             startForeground(notifId, notif);
         }
+        Log.i("PiChatCall", "CallRingService startForeground callId=" + callId);
         startRingtoneAndVibrate();
         handler.removeCallbacks(timeoutTask);
         handler.postDelayed(timeoutTask, MAX_RING_MS);
@@ -97,8 +99,9 @@ public class CallRingService extends Service {
                 player.setLooping(true);
                 player.prepare();
                 player.start();
+                Log.i("PiChatCall", "Ringtone started playing=" + player.isPlaying());
             }
-        } catch (Exception ignored) {}
+        } catch (Exception e) { Log.w("PiChatCall", "Ringtone error: " + e.getMessage()); }
 
         try {
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
