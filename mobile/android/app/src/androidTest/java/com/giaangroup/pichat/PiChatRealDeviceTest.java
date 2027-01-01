@@ -138,8 +138,9 @@ public class PiChatRealDeviceTest {
             }
             Thread.sleep(1000);
         }
-        shot(device, "02-logged-in.png");
         assertTrue("Did not reach main chat UI after login", loggedIn);
+        Thread.sleep(3000);
+        shot(device, "02-logged-in.png");
         Log.i(TAG, "PICHAT_TEST: LOGIN_OK");
 
         // Give native FCM token registration 12s to finish and sync to Supabase
@@ -155,7 +156,7 @@ public class PiChatRealDeviceTest {
         boolean msgNotifOk = false;
         for (int i = 0; i < 20; i++) {
             String dump = device.executeShellCommand("dumpsys notification --noredact");
-            if (dump != null && (dump.contains("com.giaangroup.pichat") && (dump.contains("Test Lab") || dump.contains("pichat_messages")))) {
+            if (dump != null && dump.contains("com.giaangroup.pichat") && dump.contains("Test Lab")) {
                 msgNotifOk = true;
                 break;
             }
