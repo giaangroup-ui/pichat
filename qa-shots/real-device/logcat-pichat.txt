@@ -1,0 +1,19 @@
+12-31 17:02:16.656 23902 23931 I PiChatRealTest: Screenshot 01-login-screen.png ok=true bytes=270050
+12-31 17:02:19.468 23902 23931 I PiChatRealTest: Clicked login submit button
+12-31 17:02:46.641 23902 23931 I PiChatRealTest: Screenshot 02-logged-in.png ok=true bytes=67500
+12-31 17:02:46.641 23902 23931 I PiChatRealTest: PICHAT_TEST: LOGIN_OK
+12-31 17:03:02.025 23902 23931 I PiChatRealTest: Screenshot 03-background-home.png ok=true bytes=2928338
+12-31 17:03:02.026 23902 23931 I PiChatRealTest: PICHAT_TEST: APP_IN_BACKGROUND
+12-31 17:03:12.111 23902 24162 I PiChatFCM: onMessageReceived kind=message callId=null
+12-31 17:03:15.312 23902 23931 I PiChatRealTest: Screenshot 04-message-notification.png ok=true bytes=200519
+12-31 17:03:15.312 23902 23931 I PiChatRealTest: PICHAT_TEST: MESSAGE_NOTIF=true
+12-31 17:03:16.848 23902 23931 I PiChatRealTest: PICHAT_TEST: SCREEN_OFF_WAITING_CALL
+12-31 17:03:34.669 23902 24162 I PiChatFCM: onMessageReceived kind=call callId=5ffac9d2-370c-40ae-a5f3-117f2ec15f70
+12-31 17:03:34.681 23902 23902 I PiChatCall: CallRingService startForeground callId=5ffac9d2-370c-40ae-a5f3-117f2ec15f70
+12-31 17:03:34.716 23902 23902 I PiChatCall: Ringtone started playing=true
+12-31 17:03:34.973 23902 23902 I PiChatCall: IncomingCallActivity shown callId=5ffac9d2-370c-40ae-a5f3-117f2ec15f70 caller=Bạn Gọi Test Lab
+12-31 17:03:37.762 23902 23931 I PiChatRealTest: Screenshot 05-incoming-call.png ok=true bytes=116783
+12-31 17:03:37.764 23902 23931 I PiChatRealTest: PICHAT_TEST: INCOMING_CALL_UI=true RING_SVC=true SCREEN_ON=true
+12-31 17:03:38.571 23902 24162 I PiChatFCM: onMessageReceived kind=call_end callId=5ffac9d2-370c-40ae-a5f3-117f2ec15f70
+12-31 17:03:40.520 23902 23931 I PiChatRealTest: Screenshot 06-after-decline.png ok=true bytes=83426
+12-31 17:03:40.842 23902 23931 I PiChatRealTest: PICHAT_TEST: DECLINED_CALL stillRingingUi=false
