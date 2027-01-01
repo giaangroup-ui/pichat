@@ -203,7 +203,9 @@ public class PiChatRealDeviceTest {
             declineBtn.click();
             Thread.sleep(2500);
             shot(device, "06-after-decline.png");
-            Log.i(TAG, "PICHAT_TEST: DECLINED_CALL");
+            boolean stillRingingUi = device.hasObject(By.textContains("Cuộc gọi thoại đến"));
+            Log.i(TAG, "PICHAT_TEST: DECLINED_CALL stillRingingUi=" + stillRingingUi);
+            assertTrue("WebView incoming call overlay still visible after native decline", !stillRingingUi);
         }
 
         assertTrue("Message notification did not appear", msgNotifOk);

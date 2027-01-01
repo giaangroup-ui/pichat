@@ -1776,6 +1776,12 @@ export function startApp(api, root, user) {
   async function checkRinging() { try { (await api.ringingCalls(CALL_WINDOW)).forEach((r) => calls.onCallRow(r)); } catch { /* bỏ qua */ } }
   async function openFromCall(id, action = 'open') {
     closeCallNotice(id);
+    if (action === 'decline') {
+      if (calls.active) calls.decline?.();
+      await api.updateCall(id, { status: 'declined', ended_at: new Date().toISOString() }).catch(() => {});
+      toast('Đã từ chối cuộc gọi', { icon: '📞' });
+      return;
+    }
     let row; try { row = await api.getCall(id); } catch { /* bỏ qua */ }
     if (!row) return toast('Không tìm thấy cuộc gọi này');
     const mine = row.callee_id === S.me?.id;
@@ -1783,7 +1789,6 @@ export function startApp(api, root, user) {
     if (mine && row.status === 'ringing' && Date.now() - new Date(row.created_at) < CALL_WINDOW) {
       await calls.onCallRow(row);
       if (action === 'accept') setTimeout(() => calls.accept?.(), 150);
-      else if (action === 'decline') setTimeout(() => calls.decline?.(), 100);
       return;
     }
     const peer = await profileOf(mine ? row.caller_id : row.callee_id).catch(() => null);
